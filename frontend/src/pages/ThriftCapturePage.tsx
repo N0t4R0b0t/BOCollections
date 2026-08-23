@@ -144,6 +144,7 @@ type ShelfAction =
   | { type: 'FINISH_CAMERA' }
   | { type: 'ADD_UPLOADED_SHOTS'; shots: Shot[] }
   | { type: 'REMOVE_SHOT'; id: string }
+  | { type: 'LOAD_RESULTS'; results: ThriftSighting[] }
   | { type: 'START_ANALYZE'; total: number }
   | { type: 'ANALYZE_PROGRESS'; current: number; results: ThriftSighting[] }
   | { type: 'FINISH_ANALYZE' }
@@ -195,6 +196,8 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
       return { ...state, shots: [...state.shots, ...action.shots] };
     case 'REMOVE_SHOT':
       return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
+    case 'LOAD_RESULTS':
+      return { ...state, results: mergeResults(state.results, action.results) };
     case 'START_ANALYZE':
       return { ...state, analyzing: true, analyzeProgress: { current: 0, total: action.total }, errorMsg: null, slowNotice: false };
     case 'ANALYZE_PROGRESS':
@@ -280,6 +283,23 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     },
     dispatch,
   ] = useReducer(shelfReducer, initialShelfState);
+
+  // Restores "Found items" after leaving and re-entering a trip (nav away, screen lock causing
+  // the WebView to suspend/reload, app killed in the background, etc.) — sightings are real DB
+  // rows already, so a fresh mount can just re-fetch them instead of starting from an empty
+  // reducer. The raw pre-analyze "shots" carousel has no server-side equivalent (nothing persists
+  // a shelf photo until analyzeShelf has actually matched it to a sighting), so those are
+  // genuinely gone if the tab/app was torn down — only the analyzed results survive.
+  useEffect(() => {
+    apiClient.getThriftSightings(sessionId)
+      .then((res) => {
+        if (res.data.length > 0) {
+          dispatch({ type: 'LOAD_RESULTS', results: res.data });
+          dispatch({ type: 'LOG', text: `Resumed trip — ${res.data.length} item${res.data.length !== 1 ? 's' : ''} found so far.` });
+        }
+      })
+      .catch(() => {});
+  }, [sessionId]);
 
   // Camera only runs while the camera screen is actually open — no continuous getUserMedia the
   // rest of the time on the trip page, matching CLAUDE.md's native camera contention discipline.
