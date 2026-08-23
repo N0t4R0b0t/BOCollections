@@ -22,5 +22,11 @@ public class ThriftShelfAnalyzeRequest {
     public static class PhotoInput {
         private String imageBase64;
         private String imageMimeType = "image/jpeg";
+        // Optional — the ThriftShelfPhoto row this image was already persisted as (see
+        // POST .../shelf/photos), if the frontend has one. When present, that row gets marked
+        // analyzed=true/foundCount once this photo's scan completes, so progress survives a
+        // reload. Absent for the "analyze remaining" resume path, which sources bytes from the
+        // stored photo itself instead of re-uploading them.
+        private Long shelfPhotoId;
     }
 }

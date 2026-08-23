@@ -124,6 +124,19 @@ public class ThriftSessionController {
         return ResponseEntity.ok(thriftSessionService.listShelfPhotos(id, userId(auth)));
     }
 
+    @PostMapping("/{id}/shelf/photos/{photoId}/analyze")
+    @Operation(
+        summary = "Analyze (or re-analyze) one already-persisted shelf photo",
+        description = "\"Analyze remaining photos\" — sources image bytes from storage rather than a fresh " +
+                      "upload, for a shot the frontend has no local pixel data for after a reload."
+    )
+    public ResponseEntity<List<ThriftSightingResponse>> analyzeStoredShelfPhoto(
+            @PathVariable Long id, @PathVariable Long photoId,
+            @RequestBody(required = false) ThriftShelfPhotoAnalyzeRequest req, Authentication auth) {
+        List<Long> collectionIds = req != null ? req.getCollectionIds() : List.of();
+        return ResponseEntity.ok(thriftSessionService.analyzeStoredShelfPhoto(id, photoId, collectionIds, userId(auth)));
+    }
+
     @DeleteMapping("/{id}/shelf/photos/{photoId}")
     @Operation(summary = "Delete a raw shelf photo")
     public ResponseEntity<Void> deleteShelfPhoto(@PathVariable Long id, @PathVariable Long photoId, Authentication auth) {

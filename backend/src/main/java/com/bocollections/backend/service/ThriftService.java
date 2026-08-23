@@ -183,6 +183,10 @@ public class ThriftService {
         }
     }
 
+    private double clamp01(double v) {
+        return Math.max(0.0, Math.min(1.0, v));
+    }
+
     private List<RawItem> parseRawItems(String raw) {
         try {
             String json = visualScanService.extractJson(raw);
@@ -195,12 +199,21 @@ public class ThriftService {
                 String title = node.path("title").asText(null);
                 if (title == null || title.isBlank()) continue;
 
+                // Small vision models drift toward malformed bbox output despite the prompt's
+                // explicit "origin at top-left" instruction — clamping here doesn't fix a
+                // fundamentally wrong guess, but it does stop a corner case (e.g. a raw x+w>1) from
+                // producing coordinates that render completely off-canvas or invert the arrow's
+                // above/below placement logic in ThriftResultOverlay.
                 JsonNode bboxNode = node.path("bbox");
+                double rawX = clamp01(bboxNode.path("x").asDouble(0));
+                double rawY = clamp01(bboxNode.path("y").asDouble(0));
+                double rawW = clamp01(bboxNode.path("w").asDouble(0.1));
+                double rawH = clamp01(bboxNode.path("h").asDouble(0.1));
                 BoundingBox bbox = BoundingBox.builder()
-                        .x(bboxNode.path("x").asDouble(0))
-                        .y(bboxNode.path("y").asDouble(0))
-                        .w(bboxNode.path("w").asDouble(0.1))
-                        .h(bboxNode.path("h").asDouble(0.1))
+                        .x(rawX)
+                        .y(rawY)
+                        .w(Math.min(rawW, 1.0 - rawX))
+                        .h(Math.min(rawH, 1.0 - rawY))
                         .build();
 
                 MediaCategory category = null;

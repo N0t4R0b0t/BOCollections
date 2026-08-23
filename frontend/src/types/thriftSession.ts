@@ -20,6 +20,7 @@ export interface ThriftSighting {
   artistOrAuthor?: string;
   publisher?: string;
   releaseYear?: number;
+  genre?: string;
   ownedStatus: OwnedStatus;
   itemId?: number;
   /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for
@@ -53,6 +54,8 @@ export interface ThriftSightingPhoto {
 export interface ThriftShelfPhoto {
   id: number;
   url: string;
+  analyzed: boolean;
+  foundCount?: number;
   createdAt: string;
 }
 

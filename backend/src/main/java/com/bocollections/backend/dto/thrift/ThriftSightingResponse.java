@@ -21,6 +21,7 @@ public class ThriftSightingResponse {
     private String artistOrAuthor;
     private String publisher;
     private Integer releaseYear;
+    private String genre;
     private OwnedStatus ownedStatus;
     private Long itemId;
     /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for

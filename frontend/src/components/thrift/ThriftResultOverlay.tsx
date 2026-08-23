@@ -51,19 +51,41 @@ export function ThriftResultOverlay({ imageDataUrl, items, selectedIndex, onSele
       ctx.closePath();
       ctx.fill();
 
-      // Label chip at the tail end, clamped so it never runs off either edge of the canvas.
+      // Label chip at the tail end, clamped so it never runs off either edge of the canvas — and
+      // (separately) never overlaps the bbox itself. The two clamps can otherwise fight: sliding
+      // the chip inward to stay on-canvas (e.g. for an item near the left/right edge) had no check
+      // against where the bbox actually was, so a long title could slide the chip right back over
+      // the exact spine the arrow was pointing at.
       const label = item.title.length > 22 ? item.title.slice(0, 20) + '…' : item.title;
       const fontSize = 14;
       ctx.font = `bold ${fontSize}px sans-serif`;
       const textW = ctx.measureText(label).width;
       const chipH = fontSize + 10;
-      const chipX = Math.min(Math.max(centerX - textW / 2 - 6, 4), W - textW - 16);
+      const chipW = textW + 12;
+      let chipX = Math.min(Math.max(centerX - textW / 2 - 6, 4), W - textW - 16);
       const chipY = roomAbove ? tailY - chipH - 4 : tailY + 4;
+
+      const bboxLeft = x * W;
+      const bboxRight = (x + w) * W;
+      const bboxTop = y * H;
+      const bboxBottom = (y + h) * H;
+      const verticalOverlap = chipY < bboxBottom && chipY + chipH > bboxTop;
+      const horizontalOverlap = chipX < bboxRight && chipX + chipW > bboxLeft;
+      if (verticalOverlap && horizontalOverlap) {
+        // Push the chip to whichever side of the bbox has more clear room, re-clamped to the
+        // canvas edge — same fallback the edge-clamp above already uses, just measured from the
+        // bbox instead of from centerX.
+        const roomLeft = bboxLeft;
+        const roomRight = W - bboxRight;
+        chipX = roomRight >= roomLeft
+          ? Math.min(bboxRight + 6, W - chipW - 4)
+          : Math.max(bboxLeft - chipW - 6, 4);
+      }
 
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.roundRect(chipX, chipY, textW + 12, chipH, 6);
+      ctx.roundRect(chipX, chipY, chipW, chipH, 6);
       ctx.fill();
 
       ctx.globalAlpha = 1;

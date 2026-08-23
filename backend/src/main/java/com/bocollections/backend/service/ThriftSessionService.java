@@ -23,6 +23,8 @@ import com.bocollections.backend.repository.ThriftSightingRepository;
 import com.bocollections.backend.dto.LookupResult;
 import com.bocollections.backend.service.lookup.MetadataLookupService;
 import com.bocollections.backend.service.storage.StorageService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -62,6 +64,7 @@ public class ThriftSessionService {
     private final StorageService storageService;
     private final PlatformTransactionManager transactionManager;
     private final MetadataLookupService metadataLookupService;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public ThriftSessionResponse createSession(ThriftSessionRequest req, Long userId) {
@@ -174,7 +177,6 @@ public class ThriftSessionService {
     @Transactional
     public List<ThriftSightingResponse> analyzeShelf(Long sessionId, ThriftShelfAnalyzeRequest req, Long userId) {
         findSessionOrThrow(sessionId, userId);
-        TasteProfile profile = tasteProfileService.getOrCompute(userId);
 
         Set<Long> touchedIds = new LinkedHashSet<>();
         for (ThriftShelfAnalyzeRequest.PhotoInput photo : req.getPhotos()) {
@@ -183,6 +185,13 @@ public class ThriftSessionService {
             scanReq.setImageMimeType(photo.getImageMimeType());
             scanReq.setCollectionIds(req.getCollectionIds());
             ThriftScanResponse response = thriftService.scan(scanReq, userId);
+
+            // Marked regardless of whether anything was found — "analyzed, 0 items" is a real,
+            // meaningful outcome distinct from "not yet analyzed", and the trip page's progress
+            // restore needs to tell the two apart.
+            if (photo.getShelfPhotoId() != null) {
+                markShelfPhotoAnalyzed(sessionId, photo.getShelfPhotoId(), response.getItems().size());
+            }
             if (response.getItems().isEmpty()) continue;
 
             String photoKey = storePhoto(photo.getImageBase64(), photo.getImageMimeType());
@@ -193,24 +202,7 @@ public class ThriftSessionService {
                 touchedIds.add(sightingId);
             }
         }
-        if (touchedIds.isEmpty()) return List.of();
-
-        List<ThriftSighting> touched = sightingRepository.findAllById(touchedIds);
-        for (ThriftSighting sighting : touched) {
-            double score = switch (sighting.getOwnedStatus()) {
-                // A confirmed catalogue match is a stronger signal than the taste-profile
-                // heuristic could ever produce — rank it above any purely-heuristic score.
-                case OWNED, DIFFERENT_VERSION -> 1.0;
-                case NOT_OWNED, INTERESTING -> tasteProfileService.score(
-                        profile, sighting.getCategory(), sighting.getFormat(), sighting.getPublisher(), sighting.getReleaseYear());
-            };
-            sighting.setMatchScore(score);
-        }
-        sightingRepository.saveAll(touched);
-
-        return toSightingResponses(touched).stream()
-                .sorted(Comparator.comparing(ThriftSightingResponse::getMatchScore, Comparator.nullsLast(Comparator.reverseOrder())))
-                .toList();
+        return scoreAndSortTouched(touchedIds, userId);
     }
 
     @Transactional
@@ -249,6 +241,10 @@ public class ThriftSessionService {
                     releaseYear, ownedStatus, itemId, confidence, photoStorageKey, bbox);
         }
 
+        // Vision item extraction never supplies a separate release year (it's baked into the
+        // title string, e.g. "THE OMEN (2006)") or a genre at all — backfilled from the same
+        // title-lookup already needed for cover art, best-effort.
+        TitleEnrichment enrichment = fetchTitleEnrichment(title, category);
         ThriftSighting sighting = ThriftSighting.builder()
                 .sessionId(sessionId)
                 .userId(userId)
@@ -258,14 +254,15 @@ public class ThriftSessionService {
                 .format(format)
                 .artistOrAuthor(artistOrAuthor)
                 .publisher(publisher)
-                .releaseYear(releaseYear)
+                .releaseYear(releaseYear != null ? releaseYear : enrichment.releaseYear())
+                .genre(enrichment.genre())
                 .ownedStatus(ownedStatus)
                 .itemId(itemId)
                 .confidence(confidence)
                 .sourceMode(sourceMode)
                 // Only for a sighting with no catalogue link — an OWNED/DIFFERENT_VERSION item's
                 // cover comes from the catalogue item itself (fetched client-side by itemId).
-                .coverUrl(itemId == null ? fetchCoverUrlByTitle(title, category) : null)
+                .coverUrl(itemId == null ? enrichment.coverUrl() : null)
                 .build();
         if (tryInsert(sighting)) {
             if (photoStorageKey != null) {
@@ -364,19 +361,37 @@ public class ThriftSessionService {
         return sighting.getId();
     }
 
-    /** Best-effort — used only for a sighting that has no catalogue itemId to pull a cover from
-     * otherwise. Degrades to null (never throws) when TMDB/etc isn't configured or the lookup
-     * simply finds nothing; the found-items list falls back to a cropped shelf photo in that case.
-     * Runs synchronously inline with recordSighting — adds real latency (one external HTTP call)
-     * but only on a brand-new sighting, not on every re-sighting of the same title this trip. */
-    private String fetchCoverUrlByTitle(String title, MediaCategory category) {
-        if (title == null || title.isBlank() || category == null) return null;
+    private record TitleEnrichment(String coverUrl, Integer releaseYear, String genre) {
+        static final TitleEnrichment EMPTY = new TitleEnrichment(null, null, null);
+    }
+
+    /** Best-effort — degrades to TitleEnrichment.EMPTY (never throws) when TMDB/etc isn't
+     * configured or the lookup simply finds nothing; callers already treat every field as
+     * optional. Runs synchronously inline with recordSighting — adds real latency (one external
+     * HTTP call) but only on a brand-new sighting, not on every re-sighting of the same title this
+     * trip. */
+    private TitleEnrichment fetchTitleEnrichment(String title, MediaCategory category) {
+        if (title == null || title.isBlank() || category == null) return TitleEnrichment.EMPTY;
         try {
             return metadataLookupService.lookupByTitle(title, category)
-                    .map(LookupResult::getCoverUrl)
-                    .orElse(null);
+                    .map(r -> new TitleEnrichment(r.getCoverUrl(), r.getReleaseYear(), firstGenre(r.getMetadata())))
+                    .orElse(TitleEnrichment.EMPTY);
         } catch (Exception e) {
-            log.warn("Cover lookup by title failed for '{}': {}", title, e.getMessage());
+            log.warn("Title lookup failed for '{}': {}", title, e.getMessage());
+            return TitleEnrichment.EMPTY;
+        }
+    }
+
+    /** LookupResult.metadata is an opaque JSON string (this app's established catch-all shape —
+     * same convention as Item.metadata) with a "genres" array key when TmdbService's
+     * fetchExtraMetadata found any. Just the first one — this app has nowhere to show a genre
+     * list, only a single subtitle field. */
+    private String firstGenre(String metadataJson) {
+        if (metadataJson == null || metadataJson.isBlank()) return null;
+        try {
+            JsonNode genres = objectMapper.readTree(metadataJson).path("genres");
+            return genres.isArray() && !genres.isEmpty() ? genres.get(0).asText(null) : null;
+        } catch (Exception e) {
             return null;
         }
     }
@@ -423,6 +438,7 @@ public class ThriftSessionService {
                 .artistOrAuthor(s.getArtistOrAuthor())
                 .publisher(s.getPublisher())
                 .releaseYear(s.getReleaseYear())
+                .genre(s.getGenre())
                 .ownedStatus(s.getOwnedStatus())
                 .itemId(s.getItemId())
                 .coverUrl(s.getCoverUrl())
@@ -461,6 +477,74 @@ public class ThriftSessionService {
                 .map(this::toShelfPhotoResponse).toList();
     }
 
+    private void markShelfPhotoAnalyzed(Long sessionId, Long shelfPhotoId, int foundCount) {
+        shelfPhotoRepository.findByIdAndSessionId(shelfPhotoId, sessionId).ifPresent(p -> {
+            p.setAnalyzed(true);
+            p.setFoundCount(foundCount);
+            shelfPhotoRepository.save(p);
+        });
+    }
+
+    /**
+     * "Analyze remaining photos" — re-runs analysis for one already-persisted, not-yet-analyzed
+     * shelf photo, sourcing image bytes from storage instead of a fresh upload (the frontend has
+     * no local pixel data for a shot restored after a reload — see LOAD_SHOTS/ThriftCapturePage).
+     * Shares scoring/sorting with analyzeShelf via scoreAndSortTouched.
+     */
+    @Transactional
+    public List<ThriftSightingResponse> analyzeStoredShelfPhoto(Long sessionId, Long shelfPhotoId, List<Long> collectionIds, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        ThriftShelfPhoto shelfPhoto = shelfPhotoRepository.findByIdAndSessionId(shelfPhotoId, sessionId)
+                .orElseThrow(() -> new NotFoundException("Shelf photo not found: " + shelfPhotoId));
+
+        String imageBase64;
+        try {
+            imageBase64 = Base64.getEncoder().encodeToString(storageService.load(shelfPhoto.getStorageKey()).getInputStream().readAllBytes());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+
+        ThriftScanRequest scanReq = new ThriftScanRequest();
+        scanReq.setImageBase64(imageBase64);
+        scanReq.setImageMimeType("image/jpeg");
+        scanReq.setCollectionIds(collectionIds != null ? collectionIds : List.of());
+        ThriftScanResponse response = thriftService.scan(scanReq, userId);
+        markShelfPhotoAnalyzed(sessionId, shelfPhotoId, response.getItems().size());
+
+        Set<Long> touchedIds = new LinkedHashSet<>();
+        if (!response.getItems().isEmpty()) {
+            String photoKey = storePhoto(imageBase64, "image/jpeg");
+            for (ThriftItem item : response.getItems()) {
+                Long sightingId = recordSighting(sessionId, userId, item.getTitle(), item.getCategory(), item.getFormat(),
+                        item.getArtistOrAuthor(), null, null, item.getOwnedStatus(), item.getItemId(),
+                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox());
+                touchedIds.add(sightingId);
+            }
+        }
+        return scoreAndSortTouched(touchedIds, userId);
+    }
+
+    /** Shared by analyzeShelf and analyzeStoredShelfPhoto — ranks freshly-touched sightings by
+     * collection-relevance (or a flat 1.0 for a confirmed catalogue match) and returns them sorted
+     * by matchScore desc. */
+    private List<ThriftSightingResponse> scoreAndSortTouched(Set<Long> touchedIds, Long userId) {
+        if (touchedIds.isEmpty()) return List.of();
+        TasteProfile profile = tasteProfileService.getOrCompute(userId);
+        List<ThriftSighting> touched = sightingRepository.findAllById(touchedIds);
+        for (ThriftSighting sighting : touched) {
+            double score = switch (sighting.getOwnedStatus()) {
+                case OWNED, DIFFERENT_VERSION -> 1.0;
+                case NOT_OWNED, INTERESTING -> tasteProfileService.score(
+                        profile, sighting.getCategory(), sighting.getFormat(), sighting.getPublisher(), sighting.getReleaseYear());
+            };
+            sighting.setMatchScore(score);
+        }
+        sightingRepository.saveAll(touched);
+        return toSightingResponses(touched).stream()
+                .sorted(Comparator.comparing(ThriftSightingResponse::getMatchScore, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
     @Transactional
     public void deleteShelfPhoto(Long sessionId, Long photoId, Long userId) {
         findSessionOrThrow(sessionId, userId);
@@ -489,6 +573,8 @@ public class ThriftSessionService {
         return ThriftShelfPhotoResponse.builder()
                 .id(p.getId())
                 .url(storageService.publicUrl(p.getStorageKey()))
+                .analyzed(p.getAnalyzed())
+                .foundCount(p.getFoundCount())
                 .createdAt(p.getCreatedAt())
                 .build();
     }

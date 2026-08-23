@@ -31,6 +31,17 @@ public class ThriftShelfPhoto {
     @Column(name = "storage_key", nullable = false)
     private String storageKey;
 
+    // Set once this specific photo has actually been sent through AI vision — lets the trip page
+    // restore accurate progress after a reload and offer an "analyze remaining photos" action,
+    // since there's no backend job queue tracking the frontend's own per-photo analyze loop.
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean analyzed = false;
+
+    // Null until analyzed=true; how many items AI vision found in this specific photo.
+    @Column(name = "found_count")
+    private Integer foundCount;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

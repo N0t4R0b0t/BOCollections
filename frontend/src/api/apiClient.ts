@@ -193,8 +193,9 @@ export const apiClient = {
   classifyThriftItem: (sessionId: number, data: ThriftClassifyInput) =>
     http.post<ThriftClassifyResult>(`/thrift-sessions/${sessionId}/classify`, data),
   // Photos are scanned sequentially server-side — timeout scales with batch size rather than
-  // reusing a flat cap, which would race a multi-shot analyze pass.
-  analyzeShelf: (sessionId: number, photos: { imageBase64: string; imageMimeType: string }[], collectionIds: number[]) =>
+  // reusing a flat cap, which would race a multi-shot analyze pass. shelfPhotoId, when a photo has
+  // one, marks that ThriftShelfPhoto row analyzed server-side so progress survives a reload.
+  analyzeShelf: (sessionId: number, photos: { imageBase64: string; imageMimeType: string; shelfPhotoId?: number }[], collectionIds: number[]) =>
     http.post<ThriftSighting[]>(`/thrift-sessions/${sessionId}/shelf/analyze`, {
       photos, collectionIds,
     }, { timeout: SHELF_VISION_TIMEOUT_MS * photos.length }),
@@ -210,6 +211,10 @@ export const apiClient = {
     http.get<ThriftShelfPhoto[]>(`/thrift-sessions/${sessionId}/shelf/photos`),
   deleteThriftShelfPhoto: (sessionId: number, photoId: number) =>
     http.delete<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}`),
+  // "Analyze remaining photos" — re-runs analysis on an already-persisted, not-yet-analyzed shot
+  // sourced from storage (no local pixel data survives a reload for a restored shot).
+  analyzeStoredShelfPhoto: (sessionId: number, photoId: number, collectionIds: number[]) =>
+    http.post<ThriftSighting[]>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}/analyze`, { collectionIds }, { timeout: SHELF_VISION_TIMEOUT_MS }),
   reextractThriftSighting: (sessionId: number, sightingId: number, hint?: string) =>
     http.post<ExtractResponse>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/reextract`, { hint }, { timeout: VISION_TIMEOUT_MS }),
   updateThriftSighting: (sessionId: number, sightingId: number, data: ThriftSightingUpdateInput) =>

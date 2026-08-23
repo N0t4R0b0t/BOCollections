@@ -10,5 +10,7 @@ import java.time.LocalDateTime;
 public class ThriftShelfPhotoResponse {
     private Long id;
     private String url;
+    private Boolean analyzed;
+    private Integer foundCount;
     private LocalDateTime createdAt;
 }

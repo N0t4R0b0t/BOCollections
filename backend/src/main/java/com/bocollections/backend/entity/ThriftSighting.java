@@ -53,6 +53,11 @@ public class ThriftSighting {
     @Column(name = "release_year")
     private Integer releaseYear;
 
+    // Looked up by title alongside coverUrl (see ThriftSessionService.fetchTitleEnrichment) —
+    // vision item extraction never supplies one. Null when nothing was found.
+    @Column(length = 255)
+    private String genre;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "owned_status", nullable = false, length = 20)
     private OwnedStatus ownedStatus;
