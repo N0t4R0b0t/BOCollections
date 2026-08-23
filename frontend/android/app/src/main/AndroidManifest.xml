@@ -10,11 +10,19 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/AppTheme">
 
+        <!-- Was AppTheme.NoActionBarLaunch (parents Theme.SplashScreen) — that's meant to be
+             transient, swapped to a real theme once the splash dismisses, but no
+             @capacitor/splash-screen plugin is installed here to do that swap, so the whole
+             app ran permanently under a theme with no DayNight support at all. That's why the
+             WebView never saw the OS dark-mode preference regardless of themeStore's own
+             'system' logic — the native Activity itself had no dark styling to derive it
+             from. AppTheme.NoActionBar (Theme.AppCompat.DayNight.NoActionBar) is DayNight-
+             aware, so the WebView's prefers-color-scheme now actually tracks the OS setting. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
-            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:theme="@style/AppTheme.NoActionBar"
             android:launchMode="singleTask"
             android:exported="true">
 

@@ -26,8 +26,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
     return (
       <div className="app-shell min-h-screen bg-gray-50 dark:bg-gray-900">
         <MobileHeader />
-        {/* pt-12 clears the fixed top bar; pb-16 clears the fixed bottom tab bar */}
-        <main className="pt-12 pb-16 min-h-screen">
+        {/* MobileHeader's real height is env(safe-area-inset-top) + 48px, not a fixed 48px —
+            pb-16 clears the fixed bottom tab bar, which is a fixed 64px content-wise (it handles
+            its own bottom safe-area internally via .safe-area-pb). */}
+        <main className="pb-16 min-h-screen" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 48px)' }}>
           {children}
         </main>
         <BottomTabBar />
