@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   X, ShoppingBag, Camera as CameraIcon, ChevronLeft, ChevronRight,
-  Upload, Search, ArrowUpDown,
+  Upload, Search, ArrowUpDown, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { CameraPreview } from '../components/scanner/CameraPreview';
@@ -95,6 +95,20 @@ interface Shot {
   base64: string;
 }
 
+interface StatusLogEntry {
+  id: string;
+  text: string;
+}
+
+// Keeps the log panel's scroll area bounded — this is a running activity log for the whole trip,
+// not just the current analyze pass, so it grows across camera/upload rounds without this cap.
+const STATUS_LOG_LIMIT = 50;
+
+interface AnalyzeProgress {
+  current: number;
+  total: number;
+}
+
 interface ShelfState {
   view: ShelfView;
   // Every photo taken/uploaded this trip — persists across analyze passes (unlike the old design,
@@ -107,8 +121,11 @@ interface ShelfState {
   cameraShots: Shot[];
   results: ThriftSighting[];
   analyzing: boolean;
+  analyzeProgress: AnalyzeProgress | null;
   slowNotice: boolean;
   errorMsg: string | null;
+  statusLog: StatusLogEntry[];
+  logOpen: boolean;
   lightboxIndex: number | null;
   selectedSightingId: number | null;
   selectedPhotoIndex: number;
@@ -127,11 +144,14 @@ type ShelfAction =
   | { type: 'FINISH_CAMERA' }
   | { type: 'ADD_UPLOADED_SHOTS'; shots: Shot[] }
   | { type: 'REMOVE_SHOT'; id: string }
-  | { type: 'START_ANALYZE' }
-  | { type: 'ANALYZE_SUCCESS'; results: ThriftSighting[] }
+  | { type: 'START_ANALYZE'; total: number }
+  | { type: 'ANALYZE_PROGRESS'; current: number; results: ThriftSighting[] }
+  | { type: 'FINISH_ANALYZE' }
   | { type: 'ANALYZE_ERROR'; errorMsg: string }
   | { type: 'CAPTURE_ERROR'; errorMsg: string }
   | { type: 'SLOW_NOTICE' }
+  | { type: 'LOG'; text: string }
+  | { type: 'TOGGLE_LOG' }
   | { type: 'OPEN_LIGHTBOX'; index: number }
   | { type: 'CLOSE_LIGHTBOX' }
   | { type: 'SELECT_SIGHTING'; id: number | null }
@@ -142,7 +162,8 @@ type ShelfAction =
 
 const initialShelfState: ShelfState = {
   view: 'TRIP', shots: [], cameraShots: [], results: [],
-  analyzing: false, slowNotice: false, errorMsg: null,
+  analyzing: false, analyzeProgress: null, slowNotice: false, errorMsg: null,
+  statusLog: [], logOpen: false,
   lightboxIndex: null, selectedSightingId: null, selectedPhotoIndex: 0, flash: false,
   searchQuery: '', categoryFilter: 'ALL', sortBy: 'MATCH',
 };
@@ -175,15 +196,25 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
     case 'REMOVE_SHOT':
       return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
     case 'START_ANALYZE':
-      return { ...state, analyzing: true, errorMsg: null, slowNotice: false };
-    case 'ANALYZE_SUCCESS':
-      return { ...state, analyzing: false, results: mergeResults(state.results, action.results) };
+      return { ...state, analyzing: true, analyzeProgress: { current: 0, total: action.total }, errorMsg: null, slowNotice: false };
+    case 'ANALYZE_PROGRESS':
+      return {
+        ...state,
+        analyzeProgress: state.analyzeProgress ? { ...state.analyzeProgress, current: action.current } : null,
+        results: mergeResults(state.results, action.results),
+      };
+    case 'FINISH_ANALYZE':
+      return { ...state, analyzing: false, analyzeProgress: null, slowNotice: false };
     case 'ANALYZE_ERROR':
-      return { ...state, analyzing: false, errorMsg: action.errorMsg };
+      return { ...state, analyzing: false, analyzeProgress: null, errorMsg: action.errorMsg };
     case 'CAPTURE_ERROR':
       return { ...state, errorMsg: action.errorMsg };
     case 'SLOW_NOTICE':
       return { ...state, slowNotice: true };
+    case 'LOG':
+      return { ...state, statusLog: [...state.statusLog, { id: crypto.randomUUID(), text: action.text }].slice(-STATUS_LOG_LIMIT) };
+    case 'TOGGLE_LOG':
+      return { ...state, logOpen: !state.logOpen };
     case 'OPEN_LIGHTBOX':
       return { ...state, lightboxIndex: action.index };
     case 'CLOSE_LIGHTBOX':
@@ -242,7 +273,11 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [
-    { view, shots, cameraShots, results, analyzing, slowNotice, errorMsg, lightboxIndex, selectedSightingId, selectedPhotoIndex, flash, searchQuery, categoryFilter, sortBy },
+    {
+      view, shots, cameraShots, results, analyzing, analyzeProgress, slowNotice, errorMsg,
+      statusLog, logOpen, lightboxIndex, selectedSightingId, selectedPhotoIndex, flash,
+      searchQuery, categoryFilter, sortBy,
+    },
     dispatch,
   ] = useReducer(shelfReducer, initialShelfState);
 
@@ -255,17 +290,35 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
+  // Sent one photo per request (rather than the whole batch in one call) specifically so the UI
+  // can show real "processed X of Y" progress — the backend has no progress-push mechanism
+  // (no SSE/WebSocket anywhere in this app), and analyzeShelf's per-photo loop is otherwise
+  // entirely server-internal and invisible to the client. Slower than one batched request by a
+  // few request round-trips, but negligible next to per-photo vision inference time.
   const runAnalyze = async (newShots: Shot[]) => {
     if (newShots.length === 0) return;
-    dispatch({ type: 'START_ANALYZE' });
+    const total = newShots.length;
+    dispatch({ type: 'START_ANALYZE', total });
+    dispatch({ type: 'LOG', text: `Analyzing ${total} photo${total !== 1 ? 's' : ''} with AI Vision…` });
     try {
-      const res = await withSlowNotice(
-        apiClient.analyzeShelf(sessionId, newShots.map((s) => ({ imageBase64: s.base64, imageMimeType: 'image/jpeg' })), collectionIds),
-        () => dispatch({ type: 'SLOW_NOTICE' }),
-      );
-      dispatch({ type: 'ANALYZE_SUCCESS', results: res.data });
+      for (let i = 0; i < newShots.length; i++) {
+        const shot = newShots[i];
+        const res = await withSlowNotice(
+          apiClient.analyzeShelf(sessionId, [{ imageBase64: shot.base64, imageMimeType: 'image/jpeg' }], collectionIds),
+          () => dispatch({ type: 'SLOW_NOTICE' }),
+        );
+        dispatch({ type: 'ANALYZE_PROGRESS', current: i + 1, results: res.data });
+        dispatch({
+          type: 'LOG',
+          text: `Photo ${i + 1} of ${total}: found ${res.data.length} item${res.data.length !== 1 ? 's' : ''}`,
+        });
+      }
+      dispatch({ type: 'FINISH_ANALYZE' });
+      dispatch({ type: 'LOG', text: `Done analyzing ${total} photo${total !== 1 ? 's' : ''}.` });
     } catch (e: unknown) {
-      dispatch({ type: 'ANALYZE_ERROR', errorMsg: apiError(e, 'Shelf analysis failed') });
+      const msg = apiError(e, 'Shelf analysis failed');
+      dispatch({ type: 'ANALYZE_ERROR', errorMsg: msg });
+      dispatch({ type: 'LOG', text: `Error: ${msg}` });
     }
   };
 
@@ -446,9 +499,38 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
         </div>
       )}
 
-      {analyzing && (
-        <div className="mx-4 mb-2 flex items-center gap-2 bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 rounded-xl p-3 text-sm text-indigo-700 dark:text-indigo-300">
-          <Spinner size="sm" /> {slowNotice ? STILL_WORKING_MESSAGE : 'Analysing photos…'}
+      {/* Background-activity status — mirrors bulk-scan mode's collapsible status drawer. Always
+          shown once there's history to show (even after analyzing finishes) so the trip's
+          activity log stays reachable, not just visible mid-analyze. */}
+      {(analyzing || statusLog.length > 0) && (
+        <div className="mx-4 mb-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
+          <button
+            onClick={() => dispatch({ type: 'TOGGLE_LOG' })}
+            className="w-full flex items-center gap-2 px-3 py-2.5 text-left"
+          >
+            {analyzing && <Spinner size="sm" />}
+            <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
+              {analyzing
+                ? slowNotice
+                  ? STILL_WORKING_MESSAGE
+                  : analyzeProgress
+                    ? `Processing ${Math.min(analyzeProgress.current + 1, analyzeProgress.total)} of ${analyzeProgress.total} images with AI Vision…`
+                    : 'Analysing photos…'
+                : (statusLog[statusLog.length - 1]?.text ?? 'Idle')}
+            </span>
+            {logOpen ? <ChevronUp size={16} className="text-gray-400 dark:text-gray-500 shrink-0" /> : <ChevronDown size={16} className="text-gray-400 dark:text-gray-500 shrink-0" />}
+          </button>
+          {logOpen && (
+            <div className="border-t border-gray-200 dark:border-gray-700 max-h-48 overflow-y-auto px-3 py-2 space-y-1.5">
+              {statusLog.length === 0 ? (
+                <p className="text-xs text-gray-400 dark:text-gray-500">No activity yet.</p>
+              ) : (
+                statusLog.map((entry) => (
+                  <p key={entry.id} className="text-xs text-gray-500 dark:text-gray-400">{entry.text}</p>
+                ))
+              )}
+            </div>
+          )}
         </div>
       )}
 
