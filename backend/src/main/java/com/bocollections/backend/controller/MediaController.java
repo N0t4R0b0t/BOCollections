@@ -1,6 +1,7 @@
 package com.bocollections.backend.controller;
 
 import com.bocollections.backend.repository.ItemPhotoRepository;
+import com.bocollections.backend.repository.ThriftShelfPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingPhotoRepository;
 import com.bocollections.backend.service.ScanSessionService;
 import com.bocollections.backend.service.ThriftSessionService;
@@ -28,6 +29,7 @@ public class MediaController {
     private final ThriftSessionService thriftSessionService;
     private final ItemPhotoRepository itemPhotoRepository;
     private final ThriftSightingPhotoRepository thriftSightingPhotoRepository;
+    private final ThriftShelfPhotoRepository thriftShelfPhotoRepository;
 
     private Long userId(Authentication auth) {
         return Long.parseLong(auth.getPrincipal().toString());
@@ -43,6 +45,8 @@ public class MediaController {
             // shared catalogue data — no ownership check
         } else if (thriftSightingPhotoRepository.existsByStorageKey(key)) {
             thriftSessionService.assertSightingPhotoAccessible(key, userId(auth));
+        } else if (thriftShelfPhotoRepository.existsByStorageKey(key)) {
+            thriftSessionService.assertShelfPhotoAccessible(key, userId(auth));
         } else {
             scanSessionService.assertPhotoAccessible(key, userId(auth));
         }

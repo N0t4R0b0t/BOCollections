@@ -108,6 +108,29 @@ public class ThriftSessionController {
         return ResponseEntity.ok(thriftSessionService.classifyHeldItem(id, req, userId(auth)));
     }
 
+    // --- Raw shelf photos (persisted unconditionally, so the trip page's photo carousel survives
+    //     leaving/re-entering the trip even for a shot that matched nothing) ---
+
+    @PostMapping("/{id}/shelf/photos")
+    @Operation(summary = "Persist a raw shelf photo", description = "Saved the instant it's taken/uploaded, independent of whether analyzeShelf later matches anything in it.")
+    public ResponseEntity<ThriftShelfPhotoResponse> saveShelfPhoto(
+            @PathVariable Long id, @Valid @RequestBody ThriftShelfPhotoRequest req, Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(thriftSessionService.saveShelfPhoto(id, req, userId(auth)));
+    }
+
+    @GetMapping("/{id}/shelf/photos")
+    @Operation(summary = "List raw shelf photos for a session", description = "Used to restore the trip page's photo carousel after leaving and re-entering a trip.")
+    public ResponseEntity<List<ThriftShelfPhotoResponse>> listShelfPhotos(@PathVariable Long id, Authentication auth) {
+        return ResponseEntity.ok(thriftSessionService.listShelfPhotos(id, userId(auth)));
+    }
+
+    @DeleteMapping("/{id}/shelf/photos/{photoId}")
+    @Operation(summary = "Delete a raw shelf photo")
+    public ResponseEntity<Void> deleteShelfPhoto(@PathVariable Long id, @PathVariable Long photoId, Authentication auth) {
+        thriftSessionService.deleteShelfPhoto(id, photoId, userId(auth));
+        return ResponseEntity.noContent().build();
+    }
+
     // --- Sighting photo gallery + re-extraction (at-home trip review, not the in-store loop) ---
 
     @PostMapping("/{id}/sightings/{sightingId}/photos")

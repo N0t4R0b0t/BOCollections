@@ -44,6 +44,15 @@ export interface ThriftSightingPhoto {
   bboxH?: number;
 }
 
+/** A raw shelf-mode photo, persisted the instant it's taken/uploaded — independent of whether AI
+ * vision later matches anything in it. Distinct from ThriftSightingPhoto (a per-detection gallery
+ * entry, only created once a photo is matched to a sighting). */
+export interface ThriftShelfPhoto {
+  id: number;
+  url: string;
+  createdAt: string;
+}
+
 export interface ThriftSightingPhotoInput {
   imageBase64: string;
   imageMimeType: string;

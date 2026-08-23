@@ -7,7 +7,7 @@ import type { ThriftScanResponse } from '../types/thrift';
 import type { ScanSession, ScanDraft, ScanDraftInput, ScanDraftPhotoInput, SessionStatus } from '../types/scanSession';
 import type {
   ThriftSession, ThriftSighting, ThriftClassifyInput, ThriftClassifyResult,
-  ThriftSightingPhotoInput, ThriftSightingUpdateInput,
+  ThriftSightingPhotoInput, ThriftSightingUpdateInput, ThriftShelfPhoto,
 } from '../types/thriftSession';
 
 // Default timeout covers ordinary CRUD calls. Vision calls (verify/extract/thriftScan) override
@@ -202,6 +202,14 @@ export const apiClient = {
     http.post<ThriftSighting>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/photos`, { photos }),
   deleteThriftSightingPhoto: (sessionId: number, sightingId: number, photoId: number) =>
     http.delete<ThriftSighting>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/photos/${photoId}`),
+  // Raw shelf photos — persisted independent of whether analyzeShelf matches anything, so the
+  // trip page's photo carousel survives leaving/re-entering a trip. See ThriftShelfPhoto.
+  saveThriftShelfPhoto: (sessionId: number, imageBase64: string, imageMimeType = 'image/jpeg') =>
+    http.post<ThriftShelfPhoto>(`/thrift-sessions/${sessionId}/shelf/photos`, { imageBase64, imageMimeType }),
+  getThriftShelfPhotos: (sessionId: number) =>
+    http.get<ThriftShelfPhoto[]>(`/thrift-sessions/${sessionId}/shelf/photos`),
+  deleteThriftShelfPhoto: (sessionId: number, photoId: number) =>
+    http.delete<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}`),
   reextractThriftSighting: (sessionId: number, sightingId: number, hint?: string) =>
     http.post<ExtractResponse>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/reextract`, { hint }, { timeout: VISION_TIMEOUT_MS }),
   updateThriftSighting: (sessionId: number, sightingId: number, data: ThriftSightingUpdateInput) =>

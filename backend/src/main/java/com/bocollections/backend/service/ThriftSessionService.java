@@ -9,12 +9,14 @@ import com.bocollections.backend.entity.Confidence;
 import com.bocollections.backend.entity.MediaCategory;
 import com.bocollections.backend.entity.OwnedStatus;
 import com.bocollections.backend.entity.ThriftSession;
+import com.bocollections.backend.entity.ThriftShelfPhoto;
 import com.bocollections.backend.entity.ThriftSighting;
 import com.bocollections.backend.entity.ThriftSightingPhoto;
 import com.bocollections.backend.entity.ThriftSourceMode;
 import com.bocollections.backend.exception.ForbiddenException;
 import com.bocollections.backend.exception.NotFoundException;
 import com.bocollections.backend.repository.ThriftSessionRepository;
+import com.bocollections.backend.repository.ThriftShelfPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingCountProjection;
 import com.bocollections.backend.repository.ThriftSightingPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingRepository;
@@ -51,6 +53,7 @@ public class ThriftSessionService {
     private final ThriftSessionRepository sessionRepository;
     private final ThriftSightingRepository sightingRepository;
     private final ThriftSightingPhotoRepository photoRepository;
+    private final ThriftShelfPhotoRepository shelfPhotoRepository;
     private final ThriftService thriftService;
     private final VisualScanService visualScanService;
     private final TasteProfileService tasteProfileService;
@@ -101,7 +104,8 @@ public class ThriftSessionService {
         List<Long> sightingIds = sightingRepository.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
                 .map(ThriftSighting::getId).toList();
         photoRepository.findBySightingIdIn(sightingIds).forEach(p -> storageService.delete(p.getStorageKey()));
-        sessionRepository.delete(session); // cascades sightings (and photos, via sightings' own FK)
+        shelfPhotoRepository.findBySessionIdOrderByCreatedAtAsc(sessionId).forEach(p -> storageService.delete(p.getStorageKey()));
+        sessionRepository.delete(session); // cascades sightings/shelf photos (and sighting photos, via sightings' own FK)
     }
 
     @Transactional(readOnly = true)
@@ -405,6 +409,63 @@ public class ThriftSessionService {
                 .matchScore(s.getMatchScore())
                 .lastSeenAt(s.getLastSeenAt())
                 .createdAt(s.getCreatedAt())
+                .build();
+    }
+
+    // --- Raw shelf photos (persisted unconditionally, independent of any AI-vision match) ---
+
+    /** Persists a shelf photo the instant it's taken/uploaded — deliberately separate from
+     * analyzeShelf's own storePhoto() call, which only fires when at least one item is matched.
+     * This is what lets the trip page's "N photos this trip" carousel survive leaving/re-entering
+     * the trip, even for a shot that turned out to match nothing. */
+    @Transactional
+    public ThriftShelfPhotoResponse saveShelfPhoto(Long sessionId, ThriftShelfPhotoRequest req, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        String key = storePhoto(req.getImageBase64(), req.getImageMimeType());
+        if (key == null) {
+            throw new IllegalArgumentException("Could not store photo — check imageBase64/imageMimeType");
+        }
+        ThriftShelfPhoto photo = shelfPhotoRepository.save(
+                ThriftShelfPhoto.builder().sessionId(sessionId).storageKey(key).build());
+        return toShelfPhotoResponse(photo);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ThriftShelfPhotoResponse> listShelfPhotos(Long sessionId, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        return shelfPhotoRepository.findBySessionIdOrderByCreatedAtAsc(sessionId).stream()
+                .map(this::toShelfPhotoResponse).toList();
+    }
+
+    @Transactional
+    public void deleteShelfPhoto(Long sessionId, Long photoId, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        ThriftShelfPhoto photo = shelfPhotoRepository.findByIdAndSessionId(photoId, sessionId)
+                .orElseThrow(() -> new NotFoundException("Photo not found: " + photoId));
+        storageService.delete(photo.getStorageKey());
+        shelfPhotoRepository.delete(photo);
+    }
+
+    /** Ownership check for GET /media/{key} on a raw shelf photo — mirrors
+     * assertSightingPhotoAccessible below. Unlike ThriftSightingPhoto's storageKey (legitimately
+     * shared across several rows when a shelf photo matches multiple items), a ThriftShelfPhoto's
+     * storageKey is one row per uploaded file, so a unique lookup is safe here. */
+    @Transactional(readOnly = true)
+    public void assertShelfPhotoAccessible(String storageKey, Long userId) {
+        ThriftShelfPhoto photo = shelfPhotoRepository.findByStorageKey(storageKey)
+                .orElseThrow(() -> new NotFoundException("Photo not found"));
+        ThriftSession session = sessionRepository.findById(photo.getSessionId())
+                .orElseThrow(() -> new NotFoundException("Photo not found"));
+        if (!session.getUserId().equals(userId)) {
+            throw new ForbiddenException("Photo not found");
+        }
+    }
+
+    private ThriftShelfPhotoResponse toShelfPhotoResponse(ThriftShelfPhoto p) {
+        return ThriftShelfPhotoResponse.builder()
+                .id(p.getId())
+                .url(storageService.publicUrl(p.getStorageKey()))
+                .createdAt(p.getCreatedAt())
                 .build();
     }
 

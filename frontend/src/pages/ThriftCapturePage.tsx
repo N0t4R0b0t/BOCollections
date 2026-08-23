@@ -92,7 +92,13 @@ export function ThriftCapturePage() {
 interface Shot {
   id: string;
   dataUrl: string;
-  base64: string;
+  // Present for a shot not yet persisted server-side (needed to send to analyzeShelf); absent for
+  // a shot restored from the backend on mount, which is already durably saved and doesn't need
+  // re-sending.
+  base64?: string;
+  // Set once ThriftShelfPhoto persistence succeeds (see persistShots) — lets REMOVE_SHOT clean up
+  // the server-side row too, and lets LOAD_SHOTS on mount dedupe against shots already in state.
+  photoId?: number;
 }
 
 interface StatusLogEntry {
@@ -144,6 +150,8 @@ type ShelfAction =
   | { type: 'FINISH_CAMERA' }
   | { type: 'ADD_UPLOADED_SHOTS'; shots: Shot[] }
   | { type: 'REMOVE_SHOT'; id: string }
+  | { type: 'SET_SHOT_PHOTO_ID'; localId: string; photoId: number }
+  | { type: 'LOAD_SHOTS'; shots: Shot[] }
   | { type: 'LOAD_RESULTS'; results: ThriftSighting[] }
   | { type: 'START_ANALYZE'; total: number }
   | { type: 'ANALYZE_PROGRESS'; current: number; results: ThriftSighting[] }
@@ -196,6 +204,15 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
       return { ...state, shots: [...state.shots, ...action.shots] };
     case 'REMOVE_SHOT':
       return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
+    case 'SET_SHOT_PHOTO_ID':
+      return { ...state, shots: state.shots.map((s) => (s.id === action.localId ? { ...s, photoId: action.photoId } : s)) };
+    case 'LOAD_SHOTS': {
+      // Dedupe against whatever's already in state by photoId — a fast remount could otherwise
+      // race this fetch against a still-in-flight persistShots() call for the same photo.
+      const existingPhotoIds = new Set(state.shots.map((s) => s.photoId).filter((id): id is number => id != null));
+      const restored = action.shots.filter((s) => s.photoId == null || !existingPhotoIds.has(s.photoId));
+      return { ...state, shots: [...state.shots, ...restored] };
+    }
     case 'LOAD_RESULTS':
       return { ...state, results: mergeResults(state.results, action.results) };
     case 'START_ANALYZE':
@@ -284,18 +301,27 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     dispatch,
   ] = useReducer(shelfReducer, initialShelfState);
 
-  // Restores "Found items" after leaving and re-entering a trip (nav away, screen lock causing
-  // the WebView to suspend/reload, app killed in the background, etc.) — sightings are real DB
-  // rows already, so a fresh mount can just re-fetch them instead of starting from an empty
-  // reducer. The raw pre-analyze "shots" carousel has no server-side equivalent (nothing persists
-  // a shelf photo until analyzeShelf has actually matched it to a sighting), so those are
-  // genuinely gone if the tab/app was torn down — only the analyzed results survive.
+  // Restores both "Found items" and the raw photo carousel after leaving and re-entering a trip
+  // (nav away, screen lock causing the WebView to suspend/reload, app killed in the background,
+  // etc.) — sightings and (now) shelf photos are both real DB rows, so a fresh mount can just
+  // re-fetch them instead of starting from an empty reducer. Only an in-progress, not-yet-"Done"
+  // camera batch (cameraShots) is still unrecoverable — see persistShots.
   useEffect(() => {
     apiClient.getThriftSightings(sessionId)
       .then((res) => {
         if (res.data.length > 0) {
           dispatch({ type: 'LOAD_RESULTS', results: res.data });
           dispatch({ type: 'LOG', text: `Resumed trip — ${res.data.length} item${res.data.length !== 1 ? 's' : ''} found so far.` });
+        }
+      })
+      .catch(() => {});
+    apiClient.getThriftShelfPhotos(sessionId)
+      .then((res) => {
+        if (res.data.length > 0) {
+          dispatch({
+            type: 'LOAD_SHOTS',
+            shots: res.data.map((p) => ({ id: `shelf-${p.id}`, dataUrl: mediaUrl(p.url) ?? '', photoId: p.id })),
+          });
         }
       })
       .catch(() => {});
@@ -323,6 +349,10 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     try {
       for (let i = 0; i < newShots.length; i++) {
         const shot = newShots[i];
+        // runAnalyze is only ever called with freshly-captured/uploaded shots (finishCamera,
+        // handleUpload) — base64 is only absent on shots restored from the backend via LOAD_SHOTS,
+        // which never flow into this function.
+        if (!shot.base64) continue;
         const res = await withSlowNotice(
           apiClient.analyzeShelf(sessionId, [{ imageBase64: shot.base64, imageMimeType: 'image/jpeg' }], collectionIds),
           () => dispatch({ type: 'SLOW_NOTICE' }),
@@ -363,11 +393,28 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     setTimeout(() => dispatch({ type: 'FLASH_OFF' }), 300);
   };
 
+  // Persists shots to the backend the moment they're "committed" (camera "Done" or an upload
+  // completing) — deliberately not the instant each shot is taken in-camera, so CANCEL_CAMERA's
+  // existing "discard this batch" semantics stay correct (an in-progress camera batch the user
+  // backs out of was never meant to be saved). Runs independent of/in parallel with analysis:
+  // persistence isn't gated on whether AI vision finds anything, and a failure here is soft —
+  // logged, not surfaced as an error — since the shot still displays fine for the rest of this
+  // session even if it won't survive a reload.
+  const persistShots = (newShots: Shot[]) => {
+    for (const shot of newShots) {
+      if (!shot.base64) continue;
+      apiClient.saveThriftShelfPhoto(sessionId, shot.base64)
+        .then((res) => dispatch({ type: 'SET_SHOT_PHOTO_ID', localId: shot.id, photoId: res.data.id }))
+        .catch((e: unknown) => console.warn('[shelf] failed to persist shot', apiError(e, 'unknown error')));
+    }
+  };
+
   // "Done" — merge this camera session's shots into the trip's gallery and auto-analyze exactly
   // that batch. No manual Analyze button anywhere in this flow.
   const finishCamera = () => {
     const toAnalyze = cameraShots;
     dispatch({ type: 'FINISH_CAMERA' });
+    persistShots(toAnalyze);
     void runAnalyze(toAnalyze);
   };
 
@@ -376,9 +423,17 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     try {
       const newShots = await Promise.all(Array.from(fileList).map(fileToShot));
       dispatch({ type: 'ADD_UPLOADED_SHOTS', shots: newShots });
+      persistShots(newShots);
       void runAnalyze(newShots);
     } catch (e: unknown) {
       dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't read one of those files") });
+    }
+  };
+
+  const removeShot = (shot: Shot) => {
+    dispatch({ type: 'REMOVE_SHOT', id: shot.id });
+    if (shot.photoId != null) {
+      void apiClient.deleteThriftShelfPhoto(sessionId, shot.photoId).catch(() => {});
     }
   };
 
@@ -567,7 +622,7 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                   <img src={s.dataUrl} alt="" className="w-[72px] h-[72px] object-cover rounded-lg" />
                 </button>
                 <button
-                  onClick={() => dispatch({ type: 'REMOVE_SHOT', id: s.id })}
+                  onClick={() => removeShot(s)}
                   title="Delete photo"
                   className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900"
                 >
@@ -682,7 +737,10 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
           index={lightboxIndex}
           onIndexChange={(i) => dispatch({ type: 'OPEN_LIGHTBOX', index: i })}
           onClose={() => dispatch({ type: 'CLOSE_LIGHTBOX' })}
-          onDelete={(id) => dispatch({ type: 'REMOVE_SHOT', id: id as string })}
+          onDelete={(id) => {
+            const shot = shots.find((s) => s.id === id);
+            if (shot) removeShot(shot);
+          }}
           onDownload={downloadShot}
         />
       )}
