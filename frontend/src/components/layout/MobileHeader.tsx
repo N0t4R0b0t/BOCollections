@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Music, Film, Gamepad2, LogOut, Download, Settings } from 'lucide-react';
+import { BookOpen, Music, Film, Gamepad2, LogOut, Download, FlaskConical, Settings } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { isNativePlatform } from '../../utils/platform';
 
@@ -33,6 +33,21 @@ export function MobileHeader() {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Local-build download — only ever present when this bundle was itself served by the
+              live Vite dev server (import.meta.env.DEV), never in a production build (the LXC's
+              nginx-served frontend or anything bundled into the native APK) — so a real
+              deployment's behavior is untouched. Backed by DebugController's /debug/local-apk,
+              populated by a local `./gradlew assembleDebug` run, not CI. */}
+          {!isNativePlatform() && import.meta.env.DEV && (
+            <a
+              href="/api/debug/local-apk"
+              download="bocollections-debug.apk"
+              title="Download latest local build (from this dev server)"
+              className="text-gray-400 dark:text-gray-500 hover:text-emerald-600 transition-colors p-1"
+            >
+              <FlaskConical size={18} />
+            </a>
+          )}
           {/* Debug APK sideload link — only useful in a plain browser, not inside the app itself */}
           {!isNativePlatform() && (
             <a
