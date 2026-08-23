@@ -20,6 +20,8 @@ import com.bocollections.backend.repository.ThriftShelfPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingCountProjection;
 import com.bocollections.backend.repository.ThriftSightingPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingRepository;
+import com.bocollections.backend.dto.LookupResult;
+import com.bocollections.backend.service.lookup.MetadataLookupService;
 import com.bocollections.backend.service.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +61,7 @@ public class ThriftSessionService {
     private final TasteProfileService tasteProfileService;
     private final StorageService storageService;
     private final PlatformTransactionManager transactionManager;
+    private final MetadataLookupService metadataLookupService;
 
     @Transactional
     public ThriftSessionResponse createSession(ThriftSessionRequest req, Long userId) {
@@ -260,6 +263,9 @@ public class ThriftSessionService {
                 .itemId(itemId)
                 .confidence(confidence)
                 .sourceMode(sourceMode)
+                // Only for a sighting with no catalogue link — an OWNED/DIFFERENT_VERSION item's
+                // cover comes from the catalogue item itself (fetched client-side by itemId).
+                .coverUrl(itemId == null ? fetchCoverUrlByTitle(title, category) : null)
                 .build();
         if (tryInsert(sighting)) {
             if (photoStorageKey != null) {
@@ -358,6 +364,23 @@ public class ThriftSessionService {
         return sighting.getId();
     }
 
+    /** Best-effort — used only for a sighting that has no catalogue itemId to pull a cover from
+     * otherwise. Degrades to null (never throws) when TMDB/etc isn't configured or the lookup
+     * simply finds nothing; the found-items list falls back to a cropped shelf photo in that case.
+     * Runs synchronously inline with recordSighting — adds real latency (one external HTTP call)
+     * but only on a brand-new sighting, not on every re-sighting of the same title this trip. */
+    private String fetchCoverUrlByTitle(String title, MediaCategory category) {
+        if (title == null || title.isBlank() || category == null) return null;
+        try {
+            return metadataLookupService.lookupByTitle(title, category)
+                    .map(LookupResult::getCoverUrl)
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("Cover lookup by title failed for '{}': {}", title, e.getMessage());
+            return null;
+        }
+    }
+
     private String storePhoto(String imageBase64, String imageMimeType) {
         try {
             byte[] bytes = Base64.getDecoder().decode(imageBase64);
@@ -402,6 +425,7 @@ public class ThriftSessionService {
                 .releaseYear(s.getReleaseYear())
                 .ownedStatus(s.getOwnedStatus())
                 .itemId(s.getItemId())
+                .coverUrl(s.getCoverUrl())
                 .confidence(s.getConfidence())
                 .photos(photos)
                 .sourceMode(s.getSourceMode())

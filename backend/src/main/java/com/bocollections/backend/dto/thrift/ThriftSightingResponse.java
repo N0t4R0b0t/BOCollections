@@ -23,6 +23,11 @@ public class ThriftSightingResponse {
     private Integer releaseYear;
     private OwnedStatus ownedStatus;
     private Long itemId;
+    /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for
+     * movies) since there's no catalogue item to pull a cover from. Null when nothing was found or
+     * the relevant lookup source isn't configured; the frontend falls back to a cropped shelf
+     * photo in that case. */
+    private String coverUrl;
     private Confidence confidence;
     private List<Photo> photos;
     private ThriftSourceMode sourceMode;

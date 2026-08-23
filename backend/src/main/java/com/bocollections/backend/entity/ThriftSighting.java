@@ -60,6 +60,13 @@ public class ThriftSighting {
     @Column(name = "item_id")
     private Long itemId;
 
+    // Only populated for a sighting with no itemId (NOT_OWNED/INTERESTING) — an OWNED/
+    // DIFFERENT_VERSION sighting's cover comes from the catalogue item itself instead. Fetched
+    // once by title when the sighting is first recorded (see ThriftSessionService.recordSighting);
+    // never re-fetched on a later re-sighting of the same title.
+    @Column(name = "cover_url", length = 500)
+    private String coverUrl;
+
     @Enumerated(EnumType.STRING)
     @Column(length = 10)
     private Confidence confidence;

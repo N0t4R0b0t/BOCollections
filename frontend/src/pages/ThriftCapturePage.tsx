@@ -818,10 +818,12 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                 const previewBbox = previewPhoto?.bboxW != null
                   ? { x: previewPhoto.bboxX ?? 0, y: previewPhoto.bboxY ?? 0, w: previewPhoto.bboxW, h: previewPhoto.bboxH ?? 0.1 }
                   : undefined;
-                // Real catalogue cover for an OWNED/DIFFERENT_VERSION match beats a cropped shelf
-                // photo — that crop is a last resort for items with no catalogue entry to pull a
-                // cover from yet (NOT_OWNED/INTERESTING).
+                // Preference order: real catalogue cover (OWNED/DIFFERENT_VERSION, has an itemId)
+                // > a title-looked-up cover the backend already fetched for anything without one
+                // (see ThriftSightingResponse.coverUrl) > a cropped shelf photo as the last resort
+                // for whatever neither source found anything for.
                 const itemCover = sighting.itemId != null ? itemCovers[sighting.itemId] : undefined;
+                const cover = itemCover ?? sighting.coverUrl;
                 const subtitle = [sighting.artistOrAuthor, sighting.releaseYear, sighting.format]
                   .filter((v): v is string | number => v != null && v !== '')
                   .join(' · ');
@@ -832,8 +834,8 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                     className="w-full flex items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-left hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <div className="w-14 h-14 rounded-lg bg-gray-100 dark:bg-gray-700 shrink-0 overflow-hidden">
-                      {itemCover ? (
-                        <img src={mediaUrl(itemCover) ?? itemCover} alt="" className="w-full h-full object-cover" />
+                      {cover ? (
+                        <img src={mediaUrl(cover) ?? cover} alt="" className="w-full h-full object-cover" />
                       ) : (
                         previewPhoto && (
                           <BboxThumbnail

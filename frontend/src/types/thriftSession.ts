@@ -22,6 +22,9 @@ export interface ThriftSighting {
   releaseYear?: number;
   ownedStatus: OwnedStatus;
   itemId?: number;
+  /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for
+   * movies) since there's no catalogue item to pull a cover from. */
+  coverUrl?: string;
   confidence?: 'HIGH' | 'MEDIUM' | 'LOW';
   photos: ThriftSightingPhoto[];
   sourceMode?: 'SHELF' | 'HELD_ITEM';
