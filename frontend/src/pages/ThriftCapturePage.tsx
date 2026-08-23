@@ -1,12 +1,16 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { X, ShoppingBag, Camera as CameraIcon, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  X, ShoppingBag, Camera as CameraIcon, ChevronLeft, ChevronRight,
+  Upload, Search, ArrowUpDown,
+} from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { CameraPreview } from '../components/scanner/CameraPreview';
 import { ThriftResultOverlay } from '../components/thrift/ThriftResultOverlay';
 import { BboxThumbnail } from '../components/thrift/BboxThumbnail';
 import { ThriftItemCard } from '../components/thrift/ThriftItemCard';
 import { Spinner } from '../components/ui/Spinner';
+import { PhotoLightbox } from '../components/ui/PhotoLightbox';
 import { useCamera } from '../hooks/useCamera';
 import { useHeldItemLoop } from '../hooks/useHeldItemLoop';
 import { useCollectionStore } from '../store/collectionStore';
@@ -14,21 +18,23 @@ import { apiClient } from '../api/apiClient';
 import { apiError } from '../utils/apiError';
 import { withSlowNotice } from '../utils/withSlowNotice';
 import { mediaUrl } from '../utils/mediaUrl';
+import { CATEGORY_LABELS } from '../types';
 import { OWNED_STATUS_COLOR, OWNED_STATUS_LABEL } from '../types/thrift';
+import type { MediaCategory } from '../types';
 import type { ThriftItem } from '../types/thrift';
 import type { ThriftSession, ThriftSighting } from '../types/thriftSession';
 
 type Mode = 'SHELF' | 'HELD_ITEM';
-type ShelfPhase = 'LIVE' | 'ANALYZING' | 'RESULTS';
+type ShelfView = 'TRIP' | 'CAMERA';
 const STILL_WORKING_MESSAGE = 'Still working — this can take a while with the current AI model…';
 // Downscaled the same way bulk-scan mode's capture loop does — plenty for the vision model, a
 // fraction of the upload/inference cost of a full-resolution phone photo, which matters more
 // here than anywhere else: every extra second per shelf is real browsing time lost in-store.
 const VISION_MAX_DIMENSION = 1024;
-// A brief settle delay before grabbing the camera on mount — mirrors useHeldItemLoop's own
-// handoff discipline. Switching tabs from held-item mode (or a fast re-entry into shelf mode) may
-// not have fully released the camera hardware yet; "could not start video source" is Android's
-// raw NotReadableError surfacing exactly that race (see CLAUDE.md's native camera section).
+// A brief settle delay before grabbing the camera — mirrors useHeldItemLoop's own handoff
+// discipline. Switching tabs from held-item mode (or a fast re-entry into shelf mode) may not
+// have fully released the camera hardware yet; "could not start video source" is Android's raw
+// NotReadableError surfacing exactly that race (see CLAUDE.md's native camera section).
 const CAMERA_SETTLE_MS = 400;
 
 export function ThriftCapturePage() {
@@ -90,39 +96,60 @@ interface Shot {
 }
 
 interface ShelfState {
-  phase: ShelfPhase;
+  view: ShelfView;
+  // Every photo taken/uploaded this trip — persists across analyze passes (unlike the old design,
+  // which cleared the batch once it was sent) so the carousel is a running gallery, matching the
+  // redesign: "N photos this trip" rather than "N photos ready to send".
   shots: Shot[];
+  // Shots taken during the current camera session, shown in-camera as a live thumbnail strip —
+  // kept separate from `shots` until "Done" merges them in, so cancelling the camera cleanly
+  // discards only this batch.
+  cameraShots: Shot[];
   results: ThriftSighting[];
+  analyzing: boolean;
+  slowNotice: boolean;
+  errorMsg: string | null;
+  lightboxIndex: number | null;
   selectedSightingId: number | null;
   selectedPhotoIndex: number;
-  errorMsg: string | null;
-  slowNotice: boolean;
-  // No shutter sound — just a visual flash. Kept in the reducer rather than a separate useState so
-  // it composes cleanly with the other capture-driven state transitions below.
   flash: boolean;
+  searchQuery: string;
+  categoryFilter: MediaCategory | 'ALL';
+  sortBy: 'MATCH' | 'TITLE';
 }
 
 type ShelfAction =
-  | { type: 'ADD_SHOT'; shot: Shot }
-  | { type: 'REMOVE_SHOT'; id: string }
+  | { type: 'OPEN_CAMERA' }
+  | { type: 'CANCEL_CAMERA' }
+  | { type: 'ADD_CAMERA_SHOT'; shot: Shot }
+  | { type: 'REMOVE_CAMERA_SHOT'; id: string }
   | { type: 'FLASH_OFF' }
+  | { type: 'FINISH_CAMERA' }
+  | { type: 'ADD_UPLOADED_SHOTS'; shots: Shot[] }
+  | { type: 'REMOVE_SHOT'; id: string }
   | { type: 'START_ANALYZE' }
   | { type: 'ANALYZE_SUCCESS'; results: ThriftSighting[] }
   | { type: 'ANALYZE_ERROR'; errorMsg: string }
   | { type: 'CAPTURE_ERROR'; errorMsg: string }
   | { type: 'SLOW_NOTICE' }
+  | { type: 'OPEN_LIGHTBOX'; index: number }
+  | { type: 'CLOSE_LIGHTBOX' }
   | { type: 'SELECT_SIGHTING'; id: number | null }
   | { type: 'SELECT_PHOTO'; index: number }
-  | { type: 'SHOOT_MORE' };
+  | { type: 'SET_SEARCH'; q: string }
+  | { type: 'SET_CATEGORY_FILTER'; category: MediaCategory | 'ALL' }
+  | { type: 'SET_SORT'; sortBy: 'MATCH' | 'TITLE' };
 
 const initialShelfState: ShelfState = {
-  phase: 'LIVE', shots: [], results: [], selectedSightingId: null, selectedPhotoIndex: 0,
-  errorMsg: null, slowNotice: false, flash: false,
+  view: 'TRIP', shots: [], cameraShots: [], results: [],
+  analyzing: false, slowNotice: false, errorMsg: null,
+  lightboxIndex: null, selectedSightingId: null, selectedPhotoIndex: 0, flash: false,
+  searchQuery: '', categoryFilter: 'ALL', sortBy: 'MATCH',
 };
 
 /** Newly-touched sightings replace their prior entry (fresh score/photos) or get appended;
  * anything from an earlier analyze pass this session that wasn't touched again stays put. Always
- * re-sorted by matchScore desc so "shoot more" naturally re-ranks the combined list. */
+ * re-sorted by matchScore desc so each new analyze pass naturally re-ranks the combined list. */
 function mergeResults(existing: ThriftSighting[], incoming: ThriftSighting[]): ThriftSighting[] {
   const byId = new Map(existing.map((s) => [s.id, s]));
   for (const s of incoming) byId.set(s.id, s);
@@ -131,45 +158,116 @@ function mergeResults(existing: ThriftSighting[], incoming: ThriftSighting[]): T
 
 function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
   switch (action.type) {
-    case 'ADD_SHOT':
-      return { ...state, shots: [...state.shots, action.shot], flash: true };
-    case 'REMOVE_SHOT':
-      return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
+    case 'OPEN_CAMERA':
+      return { ...state, view: 'CAMERA', cameraShots: [] };
+    case 'CANCEL_CAMERA':
+      return { ...state, view: 'TRIP', cameraShots: [] };
+    case 'ADD_CAMERA_SHOT':
+      return { ...state, cameraShots: [...state.cameraShots, action.shot], flash: true };
+    case 'REMOVE_CAMERA_SHOT':
+      return { ...state, cameraShots: state.cameraShots.filter((s) => s.id !== action.id) };
     case 'FLASH_OFF':
       return { ...state, flash: false };
+    case 'FINISH_CAMERA':
+      return { ...state, view: 'TRIP', shots: [...state.shots, ...state.cameraShots], cameraShots: [] };
+    case 'ADD_UPLOADED_SHOTS':
+      return { ...state, shots: [...state.shots, ...action.shots] };
+    case 'REMOVE_SHOT':
+      return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
     case 'START_ANALYZE':
-      return { ...state, phase: 'ANALYZING', errorMsg: null, slowNotice: false };
+      return { ...state, analyzing: true, errorMsg: null, slowNotice: false };
     case 'ANALYZE_SUCCESS':
-      return { ...state, phase: 'RESULTS', results: mergeResults(state.results, action.results), shots: [] };
+      return { ...state, analyzing: false, results: mergeResults(state.results, action.results) };
     case 'ANALYZE_ERROR':
-      return { ...state, phase: 'LIVE', errorMsg: action.errorMsg };
+      return { ...state, analyzing: false, errorMsg: action.errorMsg };
     case 'CAPTURE_ERROR':
       return { ...state, errorMsg: action.errorMsg };
     case 'SLOW_NOTICE':
       return { ...state, slowNotice: true };
+    case 'OPEN_LIGHTBOX':
+      return { ...state, lightboxIndex: action.index };
+    case 'CLOSE_LIGHTBOX':
+      return { ...state, lightboxIndex: null };
     case 'SELECT_SIGHTING':
       return { ...state, selectedSightingId: action.id, selectedPhotoIndex: 0 };
     case 'SELECT_PHOTO':
       return { ...state, selectedPhotoIndex: action.index };
-    case 'SHOOT_MORE':
-      return { ...state, phase: 'LIVE', shots: [] };
+    case 'SET_SEARCH':
+      return { ...state, searchQuery: action.q };
+    case 'SET_CATEGORY_FILTER':
+      return { ...state, categoryFilter: action.category };
+    case 'SET_SORT':
+      return { ...state, sortBy: action.sortBy };
     default:
       return state;
   }
 }
 
+/** Reads a File as a data URL, then downscales it onto a canvas the same way a live camera
+ * capture already is (see useCamera.captureFrame) — an uploaded photo straight off a phone's
+ * camera roll can easily be 4000px+ on a side, which is wasted upload/inference cost for a vision
+ * model that gains nothing beyond VISION_MAX_DIMENSION. */
+function fileToShot(file: File): Promise<Shot> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Failed to decode image'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > VISION_MAX_DIMENSION || height > VISION_MAX_DIMENSION) {
+          const scale = VISION_MAX_DIMENSION / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { reject(new Error('Canvas unavailable')); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        resolve({ id: crypto.randomUUID(), dataUrl, base64: dataUrl.split(',')[1] ?? '' });
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; collectionIds: number[] }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const { ready: cameraReady, error: cameraError, start: startCamera, stop: stopCamera, captureFrame } = useCamera(videoRef);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [{ phase, shots, results, selectedSightingId, selectedPhotoIndex, errorMsg, slowNotice, flash }, dispatch] =
-    useReducer(shelfReducer, initialShelfState);
+  const [
+    { view, shots, cameraShots, results, analyzing, slowNotice, errorMsg, lightboxIndex, selectedSightingId, selectedPhotoIndex, flash, searchQuery, categoryFilter, sortBy },
+    dispatch,
+  ] = useReducer(shelfReducer, initialShelfState);
 
+  // Camera only runs while the camera screen is actually open — no continuous getUserMedia the
+  // rest of the time on the trip page, matching CLAUDE.md's native camera contention discipline.
   useEffect(() => {
+    if (view !== 'CAMERA') return;
     const t = setTimeout(() => startCamera('environment'), CAMERA_SETTLE_MS);
     return () => { clearTimeout(t); stopCamera(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [view]);
+
+  const runAnalyze = async (newShots: Shot[]) => {
+    if (newShots.length === 0) return;
+    dispatch({ type: 'START_ANALYZE' });
+    try {
+      const res = await withSlowNotice(
+        apiClient.analyzeShelf(sessionId, newShots.map((s) => ({ imageBase64: s.base64, imageMimeType: 'image/jpeg' })), collectionIds),
+        () => dispatch({ type: 'SLOW_NOTICE' }),
+      );
+      dispatch({ type: 'ANALYZE_SUCCESS', results: res.data });
+    } catch (e: unknown) {
+      dispatch({ type: 'ANALYZE_ERROR', errorMsg: apiError(e, 'Shelf analysis failed') });
+    }
+  };
 
   const shoot = () => {
     const base64 = captureFrame(0.85, 0, VISION_MAX_DIMENSION);
@@ -188,22 +286,34 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
       dispatch({ type: 'CAPTURE_ERROR', errorMsg: "Couldn't capture a photo — try again, or leave and re-enter this trip if it keeps happening." });
       return;
     }
-    dispatch({ type: 'ADD_SHOT', shot: { id: crypto.randomUUID(), dataUrl: `data:image/jpeg;base64,${base64}`, base64 } });
+    dispatch({ type: 'ADD_CAMERA_SHOT', shot: { id: crypto.randomUUID(), dataUrl: `data:image/jpeg;base64,${base64}`, base64 } });
     setTimeout(() => dispatch({ type: 'FLASH_OFF' }), 300);
   };
 
-  const analyze = async () => {
-    if (shots.length === 0) return;
-    dispatch({ type: 'START_ANALYZE' });
+  // "Done" — merge this camera session's shots into the trip's gallery and auto-analyze exactly
+  // that batch. No manual Analyze button anywhere in this flow.
+  const finishCamera = () => {
+    const toAnalyze = cameraShots;
+    dispatch({ type: 'FINISH_CAMERA' });
+    void runAnalyze(toAnalyze);
+  };
+
+  const handleUpload = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
     try {
-      const res = await withSlowNotice(
-        apiClient.analyzeShelf(sessionId, shots.map((s) => ({ imageBase64: s.base64, imageMimeType: 'image/jpeg' })), collectionIds),
-        () => dispatch({ type: 'SLOW_NOTICE' }),
-      );
-      dispatch({ type: 'ANALYZE_SUCCESS', results: res.data });
+      const newShots = await Promise.all(Array.from(fileList).map(fileToShot));
+      dispatch({ type: 'ADD_UPLOADED_SHOTS', shots: newShots });
+      void runAnalyze(newShots);
     } catch (e: unknown) {
-      dispatch({ type: 'ANALYZE_ERROR', errorMsg: apiError(e, 'Shelf analysis failed') });
+      dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't read one of those files") });
     }
+  };
+
+  const downloadShot = (photo: { id: string | number; src: string }) => {
+    const a = document.createElement('a');
+    a.href = photo.src;
+    a.download = `thrift-${photo.id}.jpg`;
+    a.click();
   };
 
   const selectedSighting = results.find((r) => r.id === selectedSightingId) ?? null;
@@ -221,97 +331,214 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
       }
     : null;
 
-  return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      {phase !== 'RESULTS' && (
-        <div className="relative flex-1 min-h-0 bg-black overflow-hidden">
-          <CameraPreview ref={videoRef} scanning={false} fill className="absolute inset-0 rounded-none" />
+  // Categories offered in the filter are only ones actually present in the results — same
+  // data-driven convention as the catalogue's own filter panel, never a fixed static list that
+  // could filter down to zero by construction.
+  const availableCategories = [...new Set(results.map((r) => r.category).filter((c): c is MediaCategory => !!c))];
+  const filteredResults = results
+    .filter((r) => categoryFilter === 'ALL' || r.category === categoryFilter)
+    .filter((r) => !searchQuery.trim() || r.title.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+    .sort((a, b) => (sortBy === 'TITLE' ? a.title.localeCompare(b.title) : (b.matchScore ?? 0) - (a.matchScore ?? 0)));
 
-          {flash && <div className="absolute inset-0 bg-white pointer-events-none animate-[capture-flash_300ms_ease-out] z-10" />}
+  if (view === 'CAMERA') {
+    // Full-bleed over AppLayout's header/tab-bar and this page's own trip-header/mode-tabs —
+    // `fixed inset-0` escapes the normal document flow to cover them, same technique
+    // ScanCapturePage's fullscreen capture view uses, rather than restructuring the component
+    // tree to bypass AppLayout entirely. z-[60], not z-50: AppLayout's BottomTabBar is also
+    // z-50 and sits later in the DOM (a sibling of this panel, not an ancestor), so an equal
+    // z-index left it winning the stacking tie and visibly peeking through underneath — confirmed
+    // live, the tab bar showed through the bottom of an otherwise-fullscreen camera view.
+    return (
+      <div className="fixed inset-0 z-[60] bg-black overflow-hidden" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+        <CameraPreview ref={videoRef} scanning={false} fill className="absolute inset-0 rounded-none" />
 
-          {cameraError && (
-            <div className="absolute inset-0 flex items-center justify-center bg-gray-900 dark:bg-gray-700 p-6">
-              <p className="text-red-400 text-sm text-center">{cameraError}</p>
-            </div>
-          )}
+        {flash && <div className="absolute inset-0 bg-white pointer-events-none animate-[capture-flash_300ms_ease-out] z-10" />}
 
-          {errorMsg && (
-            <div className="absolute inset-x-4 top-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
-              {errorMsg}
-            </div>
-          )}
+        {cameraError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-gray-900 p-6">
+            <p className="text-red-400 text-sm text-center">{cameraError}</p>
+          </div>
+        )}
 
-          {phase === 'ANALYZING' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-              <div className="flex items-center gap-2 bg-black/70 rounded-full px-4 py-2 text-white text-sm">
-                <Spinner size="sm" /> {slowNotice ? STILL_WORKING_MESSAGE : `Analysing ${shots.length} photo${shots.length > 1 ? 's' : ''}…`}
-              </div>
-            </div>
-          )}
+        <div className="absolute top-0 left-0 right-0 flex items-center justify-between p-3.5">
+          <button
+            onClick={() => dispatch({ type: 'CANCEL_CAMERA' })}
+            title="Cancel"
+            className="w-9 h-9 rounded-full bg-black/45 flex items-center justify-center text-white"
+          >
+            <X size={20} />
+          </button>
+          <div className="bg-black/45 text-white text-[13px] font-medium px-3 py-1.5 rounded-full">
+            Shoot as many shelves as you like
+          </div>
+          <div className="w-9" />
+        </div>
 
-          {phase === 'LIVE' && (
-            <>
-              <button
-                onClick={shoot}
-                disabled={!cameraReady}
-                title="Shoot"
-                className="absolute bottom-24 left-1/2 -translate-x-1/2 w-16 h-16 rounded-full bg-white border-4 border-white/40 disabled:opacity-40 active:scale-95 transition-transform"
-              />
-
-              <div className="absolute bottom-0 left-0 right-0 bg-black/70 px-4 py-2.5">
-                {shots.length > 0 && (
-                  <div className="flex gap-2 overflow-x-auto pb-2 mb-1">
-                    {shots.map((s) => (
-                      <div key={s.id} className="relative shrink-0">
-                        <img src={s.dataUrl} alt="" className="h-14 w-14 object-cover rounded-lg border-2 border-white/40" />
-                        <button
-                          onClick={() => dispatch({ type: 'REMOVE_SHOT', id: s.id })}
-                          className="absolute -top-1.5 -right-1.5 bg-gray-900 dark:bg-gray-700 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-white text-sm">
-                    {shots.length === 0 ? 'Shoot a few shelf photos, then analyze' : `${shots.length} photo${shots.length > 1 ? 's' : ''} ready`}
-                  </span>
-                  {shots.length > 0 && (
-                    <button
-                      onClick={() => void analyze()}
-                      className="flex items-center gap-1.5 bg-indigo-600 text-white rounded-full px-4 py-1.5 text-sm font-medium hover:bg-indigo-700"
-                    >
-                      <Sparkles size={14} /> Analyze
-                    </button>
-                  )}
+        <div className="absolute left-0 right-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-4 pt-5 pb-7 flex flex-col gap-4">
+          {cameraShots.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto">
+              {cameraShots.map((s) => (
+                <div key={s.id} className="relative shrink-0">
+                  <img src={s.dataUrl} alt="" className="h-[52px] w-[52px] object-cover rounded-lg border-2 border-white/50" />
+                  <button
+                    onClick={() => dispatch({ type: 'REMOVE_CAMERA_SHOT', id: s.id })}
+                    className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
+                  >
+                    ×
+                  </button>
                 </div>
-              </div>
-            </>
+              ))}
+            </div>
           )}
+          <div className="flex items-center justify-between">
+            <span className="w-16 text-white text-sm font-medium">
+              {cameraShots.length} shot{cameraShots.length !== 1 ? 's' : ''}
+            </span>
+            <button
+              onClick={shoot}
+              disabled={!cameraReady}
+              title="Shoot"
+              className="w-[72px] h-[72px] rounded-full bg-white border-4 border-white/40 disabled:opacity-40 active:scale-95 transition-transform shrink-0"
+            />
+            <button
+              onClick={finishCamera}
+              disabled={cameraShots.length === 0}
+              className="w-16 bg-indigo-600 text-white rounded-full px-3.5 py-2 text-sm font-semibold disabled:opacity-40 whitespace-nowrap"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => { void handleUpload(e.target.files); e.target.value = ''; }}
+      />
+
+      {/* Capture entry point */}
+      <div className="p-4 flex gap-2">
+        <button
+          onClick={() => dispatch({ type: 'OPEN_CAMERA' })}
+          className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white rounded-xl py-3.5 text-sm font-semibold hover:bg-indigo-700"
+        >
+          <CameraIcon size={18} /> Take Photos
+        </button>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="flex-1 flex items-center justify-center gap-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl py-3.5 text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-700"
+        >
+          <Upload size={18} /> Upload from Device
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="mx-4 mb-2 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
+          {errorMsg}
         </div>
       )}
 
-      {phase === 'RESULTS' && (
-        <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              {results.length} item{results.length !== 1 ? 's' : ''} found, sorted by match
-            </p>
+      {analyzing && (
+        <div className="mx-4 mb-2 flex items-center gap-2 bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 rounded-xl p-3 text-sm text-indigo-700 dark:text-indigo-300">
+          <Spinner size="sm" /> {slowNotice ? STILL_WORKING_MESSAGE : 'Analysing photos…'}
+        </div>
+      )}
+
+      {/* Photo carousel */}
+      {shots.length > 0 && (
+        <div className="px-4 pb-2">
+          <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">
+            {shots.length} photo{shots.length !== 1 ? 's' : ''} this trip
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {shots.map((s, i) => (
+              <div key={s.id} className="relative shrink-0">
+                <button onClick={() => dispatch({ type: 'OPEN_LIGHTBOX', index: i })}>
+                  <img src={s.dataUrl} alt="" className="w-[72px] h-[72px] object-cover rounded-lg" />
+                </button>
+                <button
+                  onClick={() => dispatch({ type: 'REMOVE_SHOT', id: s.id })}
+                  title="Delete photo"
+                  className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900"
+                >
+                  <X size={11} strokeWidth={3} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {shots.length === 0 && !analyzing && (
+        <div className="flex flex-col items-center justify-center gap-2 text-center px-8 py-10 text-gray-400 dark:text-gray-500">
+          <CameraIcon size={36} className="text-gray-300 dark:text-gray-600" />
+          <p className="text-sm font-medium text-gray-600 dark:text-gray-400">No photos yet</p>
+          <p className="text-xs leading-relaxed">Shoot a shelf or upload photos to see what's here</p>
+        </div>
+      )}
+
+      {/* Found items */}
+      {results.length > 0 && (
+        <div className="p-4">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-[15px] font-bold text-gray-900 dark:text-gray-100">Found items</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {filteredResults.length} of {results.length} result{results.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+
+          <div className="flex gap-2 mb-3">
+            <div className="flex-1 relative">
+              <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+              <input
+                value={searchQuery}
+                onChange={(e) => dispatch({ type: 'SET_SEARCH', q: e.target.value })}
+                placeholder="Search found items"
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg pl-8 pr-3 py-2 text-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
             <button
-              onClick={() => dispatch({ type: 'SHOOT_MORE' })}
-              className="flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
+              onClick={() => dispatch({ type: 'SET_SORT', sortBy: sortBy === 'MATCH' ? 'TITLE' : 'MATCH' })}
+              title={sortBy === 'MATCH' ? 'Sorted by best match — tap for title A–Z' : 'Sorted by title — tap for best match'}
+              className="w-9 h-9 shrink-0 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 flex items-center justify-center text-gray-600 dark:text-gray-400"
             >
-              <CameraIcon size={14} /> Shoot more
+              <ArrowUpDown size={15} />
             </button>
           </div>
 
-          {results.length === 0 ? (
-            <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-8">Nothing identified in those photos.</p>
+          {availableCategories.length > 1 && (
+            <div className="flex gap-1.5 mb-3 overflow-x-auto">
+              <button
+                onClick={() => dispatch({ type: 'SET_CATEGORY_FILTER', category: 'ALL' })}
+                className={`text-xs rounded-full px-2.5 py-1 font-medium whitespace-nowrap ${categoryFilter === 'ALL' ? 'bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'}`}
+              >
+                All categories
+              </button>
+              {availableCategories.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => dispatch({ type: 'SET_CATEGORY_FILTER', category: c })}
+                  className={`text-xs rounded-full px-2.5 py-1 font-medium whitespace-nowrap ${categoryFilter === c ? 'bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'}`}
+                >
+                  {CATEGORY_LABELS[c]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filteredResults.length === 0 ? (
+            <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-8">No results match that search/filter.</p>
           ) : (
             <div className="space-y-2">
-              {results.map((sighting) => {
+              {filteredResults.map((sighting) => {
                 const previewPhoto = sighting.photos[0];
                 const previewBbox = previewPhoto?.bboxW != null
                   ? { x: previewPhoto.bboxX ?? 0, y: previewPhoto.bboxY ?? 0, w: previewPhoto.bboxW, h: previewPhoto.bboxH ?? 0.1 }
@@ -320,7 +547,7 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                   <button
                     key={sighting.id}
                     onClick={() => dispatch({ type: 'SELECT_SIGHTING', id: sighting.id })}
-                    className="w-full flex items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-left hover:bg-gray-50"
+                    className="w-full flex items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-left hover:bg-gray-50 dark:hover:bg-gray-700"
                   >
                     <div className="w-14 h-14 rounded-lg bg-gray-100 dark:bg-gray-700 shrink-0 overflow-hidden">
                       {previewPhoto && (
@@ -345,6 +572,17 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
             </div>
           )}
         </div>
+      )}
+
+      {lightboxIndex !== null && (
+        <PhotoLightbox
+          photos={shots.map((s) => ({ id: s.id, src: s.dataUrl }))}
+          index={lightboxIndex}
+          onIndexChange={(i) => dispatch({ type: 'OPEN_LIGHTBOX', index: i })}
+          onClose={() => dispatch({ type: 'CLOSE_LIGHTBOX' })}
+          onDelete={(id) => dispatch({ type: 'REMOVE_SHOT', id: id as string })}
+          onDownload={downloadShot}
+        />
       )}
 
       {selectedSighting && (

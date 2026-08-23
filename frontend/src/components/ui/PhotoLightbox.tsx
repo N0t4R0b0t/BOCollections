@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, Trash2, Crop, Check, MoveLeft, MoveRight } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Trash2, Crop, Check, MoveLeft, MoveRight, Download } from 'lucide-react';
 import { ANGLE_LABEL, TAGGABLE_ANGLES } from '../../types/scanSession';
 import type { PhotoAngle } from '../../types/scanSession';
 
@@ -21,6 +21,9 @@ interface Props {
   /** Omit to hide the delete action entirely (e.g. a read-only viewer). */
   onDelete?: (id: string | number) => void | Promise<void>;
   deletingId?: string | number | null;
+  /** Omit to hide the download action. Given the currently-viewed photo, not a per-photo prop —
+   * simpler for callers than threading a URL/filename pair through every LightboxPhoto. */
+  onDownload?: (photo: LightboxPhoto) => void;
   /** Any of these three being present pulls up the same action cluster PhotoThumbnail shows on
    * its own thumbnails — so a photo opened fullscreen isn't missing anything the small thumbnail
    * could already do. */
@@ -39,7 +42,7 @@ const SWIPE_THRESHOLD_PX = 50;
 /** Near-fullscreen photo viewer shared by every "strip of small thumbnails" spot in the app —
  * review drafts, in-progress scan captures, item/thrift photo management. Tapping a thumbnail
  * opens here instead of leaving zooming/deleting to a 64px-tall image. */
-export function PhotoLightbox({ photos, index, onIndexChange, onClose, onDelete, deletingId, onCrop, onSetCover, onAngleChange, onMoveLeft, onMoveRight }: Props) {
+export function PhotoLightbox({ photos, index, onIndexChange, onClose, onDelete, deletingId, onDownload, onCrop, onSetCover, onAngleChange, onMoveLeft, onMoveRight }: Props) {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -142,7 +145,7 @@ export function PhotoLightbox({ photos, index, onIndexChange, onClose, onDelete,
   };
 
   const isDeleting = deleting || deletingId === photo.id;
-  const hasActions = onDelete || onCrop || onSetCover || onAngleChange || onMoveLeft || onMoveRight;
+  const hasActions = onDelete || onDownload || onCrop || onSetCover || onAngleChange || onMoveLeft || onMoveRight;
 
   return (
     <div
@@ -223,6 +226,15 @@ export function PhotoLightbox({ photos, index, onIndexChange, onClose, onDelete,
               className="flex items-center gap-2 bg-white/10 text-white rounded-full px-4 py-2 text-sm font-medium hover:bg-white/20 disabled:opacity-50"
             >
               <MoveRight size={16} /> Move later
+            </button>
+          )}
+          {onDownload && (
+            <button
+              type="button"
+              onClick={() => onDownload(photo)}
+              className="flex items-center gap-2 bg-white/10 text-white rounded-full px-4 py-2 text-sm font-medium hover:bg-white/20"
+            >
+              <Download size={16} /> Download
             </button>
           )}
           {onCrop && (
