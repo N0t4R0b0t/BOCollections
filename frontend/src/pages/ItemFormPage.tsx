@@ -215,22 +215,22 @@ export function ItemFormPage() {
     <AppLayout>
       <div className="p-4 sm:p-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 mb-6">
-          <Link to={isEdit ? `/items/${id}` : '/items'} className="text-gray-400 hover:text-gray-600">
+          <Link to={isEdit ? `/items/${id}` : '/items'} className="text-gray-400 dark:text-gray-500 hover:text-gray-600">
             <ArrowLeft size={18} />
           </Link>
-          <h1 className="text-xl font-bold text-gray-900">{isEdit ? 'Edit item' : 'Add item to catalogue'}</h1>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">{isEdit ? 'Edit item' : 'Add item to catalogue'}</h1>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          {error && <p className="text-red-600 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
+        <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+          {error && <p className="text-red-600 dark:text-red-400 text-sm bg-red-50 dark:bg-red-950 px-3 py-2 rounded-lg">{error}</p>}
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
               <select
                 value={form.category}
                 onChange={(e) => handleCategoryChange(e.target.value as MediaCategory)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {(Object.keys(CATEGORY_LABELS) as MediaCategory[]).map((c) => (
                   <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
@@ -238,11 +238,11 @@ export function ItemFormPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Format</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Format</label>
               <select
                 value={form.format}
                 onChange={(e) => set('format', e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {formats.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
@@ -250,51 +250,51 @@ export function ItemFormPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Title *</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Title *</label>
             <input required value={form.title ?? ''} onChange={(e) => set('title', e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Subtitle</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Subtitle</label>
             <input value={form.subtitle ?? ''} onChange={(e) => set('subtitle', e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Publisher / Label / Studio</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Publisher / Label / Studio</label>
             <input value={form.publisher ?? ''} onChange={(e) => set('publisher', e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Release year</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Release year</label>
               <input type="number" min={1800} max={2100}
                 value={form.releaseYear ?? ''}
                 onChange={(e) => set('releaseYear', e.target.value ? Number(e.target.value) : undefined)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Barcode type</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode type</label>
               <select value={form.barcodeType ?? 'ISBN13'} onChange={(e) => set('barcodeType', e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 {['ISBN13', 'ISBN10', 'UPC', 'EAN13', 'CATALOG_NUMBER'].map((t) => <option key={t}>{t}</option>)}
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Barcode / ISBN</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode / ISBN</label>
             <input value={form.barcode ?? ''} onChange={(e) => set('barcode', e.target.value)}
               placeholder="Leave blank if unknown"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Photos</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Photos</label>
             {!isEdit ? (
-              <p className="text-sm text-gray-400 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+              <p className="text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2">
                 Save this item first, then you can add and manage photos.
               </p>
             ) : (
@@ -356,7 +356,7 @@ export function ItemFormPage() {
                   />
                 )}
                 <div className="flex gap-2">
-                  <label className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 cursor-pointer hover:bg-gray-50">
+                  <label className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-1.5 cursor-pointer hover:bg-gray-50">
                     {uploading ? <Spinner size="sm" /> : <Upload size={14} />}
                     Upload from file
                     <input
@@ -370,7 +370,7 @@ export function ItemFormPage() {
                   </label>
                   <Link
                     to={`/items/${id}/photos`}
-                    className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50"
+                    className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-1.5 hover:bg-gray-50"
                   >
                     <Camera size={14} /> Open camera
                   </Link>
@@ -380,8 +380,8 @@ export function ItemFormPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Other titles on this disc <span className="text-gray-400 font-normal">(optional — e.g. a triple-feature)</span>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              Other titles on this disc <span className="text-gray-400 dark:text-gray-500 font-normal">(optional — e.g. a triple-feature)</span>
             </label>
             <div className="space-y-2">
               {discTitles.map((t, i) => (
@@ -390,38 +390,38 @@ export function ItemFormPage() {
                     value={t.title}
                     onChange={(e) => updateDiscTitle(i, { title: e.target.value })}
                     placeholder="Title"
-                    className="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="flex-1 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <input
                     type="number"
                     value={t.year ?? ''}
                     onChange={(e) => updateDiscTitle(i, { year: e.target.value ? Number(e.target.value) : undefined })}
                     placeholder="Year"
-                    className="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-20 border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <input
                     value={t.genre ?? ''}
                     onChange={(e) => updateDiscTitle(i, { genre: e.target.value || undefined })}
                     placeholder="Genre"
-                    className="w-28 border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-28 border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button type="button" onClick={() => removeDiscTitle(i)} title="Remove"
-                    className="text-gray-400 hover:text-red-600 px-1">
+                    className="text-gray-400 dark:text-gray-500 hover:text-red-600 px-1">
                     <X size={16} />
                   </button>
                 </div>
               ))}
               <button type="button" onClick={addDiscTitle}
-                className="flex items-center gap-1.5 text-sm text-indigo-600 hover:text-indigo-800">
+                className="flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-800">
                 <Plus size={14} /> Add another title on this disc
               </button>
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
             <textarea rows={3} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div className="flex gap-3 pt-2">
@@ -430,7 +430,7 @@ export function ItemFormPage() {
               {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Add to catalogue'}
             </button>
             <Link to={isEdit ? `/items/${id}` : '/items'}
-              className="px-5 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-100">
+              className="px-5 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100">
               Cancel
             </Link>
           </div>

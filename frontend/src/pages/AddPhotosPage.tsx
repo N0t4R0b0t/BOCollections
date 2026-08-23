@@ -342,7 +342,7 @@ export function AddPhotosPage() {
   ].some((v) => v !== undefined && v !== null && v !== '');
 
   if (loadError) {
-    return <AppLayout><div className="p-6 text-gray-500">{loadError}</div></AppLayout>;
+    return <AppLayout><div className="p-6 text-gray-500 dark:text-gray-400">{loadError}</div></AppLayout>;
   }
 
   return (
@@ -350,12 +350,12 @@ export function AddPhotosPage() {
       <div className="p-4 max-w-lg mx-auto space-y-3">
         <div className="flex items-center justify-between">
           <div className="min-w-0">
-            <h1 className="text-lg font-bold text-gray-900 truncate">{target ? `Add photos — ${target.title}` : 'Add photos'}</h1>
-            <p className="text-xs text-gray-500">
+            <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100 truncate">{target ? `Add photos — ${target.title}` : 'Add photos'}</h1>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               {isDraftMode ? 'Still under review' : isSightingMode ? 'Thrift trip sighting' : 'Already in your catalogue'}
             </p>
           </div>
-          <button onClick={() => navigate(backHref)} className="text-gray-400 hover:text-gray-600 p-1 shrink-0">
+          <button onClick={() => navigate(backHref)} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 p-1 shrink-0">
             <X size={20} />
           </button>
         </div>
@@ -365,7 +365,7 @@ export function AddPhotosPage() {
         {target && (
           <div className="space-y-3">
             {cameraError && (
-              <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">Camera error: {cameraError}</div>
+              <div className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">Camera error: {cameraError}</div>
             )}
 
             <div className="relative">
@@ -382,7 +382,7 @@ export function AddPhotosPage() {
             <button
               onClick={capture}
               disabled={!cameraReady}
-              className="w-full flex items-center justify-center gap-2 bg-gray-900 text-white rounded-xl py-3 font-medium hover:bg-gray-800 disabled:opacity-40 transition-colors"
+              className="w-full flex items-center justify-center gap-2 bg-gray-900 dark:bg-gray-700 text-white rounded-xl py-3 font-medium hover:bg-gray-800 disabled:opacity-40 transition-colors"
             >
               <CameraIcon size={18} /> Capture
             </button>
@@ -397,12 +397,12 @@ export function AddPhotosPage() {
                           src={`data:image/jpeg;base64,${p.data}`}
                           alt={`Capture ${i + 1}`}
                           onClick={() => setPendingLightboxIndex(i)}
-                          className="h-16 w-auto rounded-lg border-2 border-gray-300 cursor-zoom-in"
+                          className="h-16 w-auto rounded-lg border-2 border-gray-300 dark:border-gray-600 cursor-zoom-in"
                         />
                         <button
                           onClick={() => removePending(p.id)}
                           title="Remove"
-                          className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
+                          className="absolute -top-1.5 -right-1.5 bg-gray-900 dark:bg-gray-700 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
                         >
                           ×
                         </button>
@@ -417,7 +417,7 @@ export function AddPhotosPage() {
                       <select
                         value={p.angle}
                         onChange={(e) => setPendingAngle(p.id, e.target.value as PhotoAngle)}
-                        className="w-full text-[10px] border border-gray-200 rounded px-0.5 py-0.5 bg-white text-gray-600"
+                        className="w-full text-[10px] border border-gray-200 dark:border-gray-700 rounded px-0.5 py-0.5 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400"
                       >
                         {TAGGABLE_ANGLES.map((a) => <option key={a} value={a}>{ANGLE_LABEL[a]}</option>)}
                       </select>
@@ -454,11 +454,11 @@ export function AddPhotosPage() {
               />
             )}
 
-            {statusMessage && <p className="text-sm text-gray-600">{statusMessage}</p>}
+            {statusMessage && <p className="text-sm text-gray-600 dark:text-gray-400">{statusMessage}</p>}
 
             {target.photos.length > 0 && (
-              <div className="border-t border-gray-100 pt-3">
-                <p className="text-xs font-medium text-gray-500 mb-2">Already saved</p>
+              <div className="border-t border-gray-100 dark:border-gray-800 pt-3">
+                <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Already saved</p>
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {target.photos.map((p, i) => {
                     const isCover = !isDraftMode && !isSightingMode && item != null && p.url === item.coverUrl;
@@ -524,12 +524,12 @@ export function AddPhotosPage() {
               </div>
             )}
 
-            <div className="border-t border-gray-100 pt-3 space-y-2">
+            <div className="border-t border-gray-100 dark:border-gray-800 pt-3 space-y-2">
               <input
                 value={hint}
                 onChange={(e) => setHint(e.target.value)}
                 placeholder="Optional hint for analysis (e.g. first edition)…"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button
                 onClick={analyze}
@@ -541,29 +541,29 @@ export function AddPhotosPage() {
             </div>
 
             {suggestion && (
-              <div className="border border-indigo-200 bg-indigo-50 rounded-xl p-3 space-y-2">
+              <div className="border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950 rounded-xl p-3 space-y-2">
                 {!suggestion.visionAvailable ? (
-                  <p className="text-sm text-indigo-800">{suggestion.notes || 'Vision is unavailable right now.'}</p>
+                  <p className="text-sm text-indigo-800 dark:text-indigo-300">{suggestion.notes || 'Vision is unavailable right now.'}</p>
                 ) : !suggestionHasCoreFields && suggestionRows.length === 0 ? (
-                  <p className="text-sm text-indigo-800">Vision didn't find anything new to suggest.</p>
+                  <p className="text-sm text-indigo-800 dark:text-indigo-300">Vision didn't find anything new to suggest.</p>
                 ) : (
                   <>
-                    <p className="text-xs font-medium text-indigo-700">Suggested update</p>
+                    <p className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Suggested update</p>
                     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                      {suggestion.title && <><dt className="text-indigo-400">Title</dt><dd className="text-indigo-900">{suggestion.title}</dd></>}
-                      {suggestion.subtitle && <><dt className="text-indigo-400">Subtitle</dt><dd className="text-indigo-900">{suggestion.subtitle}</dd></>}
-                      {suggestion.format && <><dt className="text-indigo-400">Format</dt><dd className="text-indigo-900">{suggestion.format}</dd></>}
-                      {suggestion.publisher && <><dt className="text-indigo-400">Publisher</dt><dd className="text-indigo-900">{suggestion.publisher}</dd></>}
-                      {suggestion.releaseYear && <><dt className="text-indigo-400">Year</dt><dd className="text-indigo-900">{suggestion.releaseYear}</dd></>}
-                      {suggestion.description && <><dt className="text-indigo-400">Description</dt><dd className="text-indigo-900 col-span-1">{suggestion.description}</dd></>}
+                      {suggestion.title && <><dt className="text-indigo-400">Title</dt><dd className="text-indigo-900 dark:text-indigo-200">{suggestion.title}</dd></>}
+                      {suggestion.subtitle && <><dt className="text-indigo-400">Subtitle</dt><dd className="text-indigo-900 dark:text-indigo-200">{suggestion.subtitle}</dd></>}
+                      {suggestion.format && <><dt className="text-indigo-400">Format</dt><dd className="text-indigo-900 dark:text-indigo-200">{suggestion.format}</dd></>}
+                      {suggestion.publisher && <><dt className="text-indigo-400">Publisher</dt><dd className="text-indigo-900 dark:text-indigo-200">{suggestion.publisher}</dd></>}
+                      {suggestion.releaseYear && <><dt className="text-indigo-400">Year</dt><dd className="text-indigo-900 dark:text-indigo-200">{suggestion.releaseYear}</dd></>}
+                      {suggestion.description && <><dt className="text-indigo-400">Description</dt><dd className="text-indigo-900 dark:text-indigo-200 col-span-1">{suggestion.description}</dd></>}
                       {suggestionRows.map(({ key, label, render, value }) => (
                         <Fragment key={key}>
                           <dt className="text-indigo-400">{label}</dt>
-                          <dd className="text-indigo-900">{render(value)}</dd>
+                          <dd className="text-indigo-900 dark:text-indigo-200">{render(value)}</dd>
                         </Fragment>
                       ))}
                     </dl>
-                    {suggestion.notes && <p className="text-xs text-indigo-600 italic">{suggestion.notes}</p>}
+                    {suggestion.notes && <p className="text-xs text-indigo-600 dark:text-indigo-400 italic">{suggestion.notes}</p>}
                     <div className="flex gap-2 pt-1">
                       <button
                         onClick={applySuggestion}
@@ -572,7 +572,7 @@ export function AddPhotosPage() {
                       >
                         {applying ? <Spinner size="sm" /> : <Check size={14} />} Apply
                       </button>
-                      <button onClick={() => setSuggestion(null)} className="px-3 py-1.5 text-sm text-gray-500 hover:bg-gray-50 rounded-lg">
+                      <button onClick={() => setSuggestion(null)} className="px-3 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50 rounded-lg">
                         Discard
                       </button>
                     </div>

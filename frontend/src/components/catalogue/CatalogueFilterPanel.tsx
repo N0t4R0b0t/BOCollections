@@ -9,7 +9,7 @@ interface Props {
   onChange: (filters: ItemFilters) => void;
 }
 
-const FIELD_CLASS = 'border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
+const FIELD_CLASS = 'border border-gray-300 dark:border-gray-600 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-gray-800';
 
 /** Category/format/year-range/genre filters + sort, composed with the existing free-text search
  * on the catalogue page. State lives in the URL (see CataloguePage's useSearchParams) so filtered
@@ -32,8 +32,8 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
   };
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-3 mb-4">
-      <div className="flex items-center gap-2 mb-2 text-gray-500 text-xs font-medium">
+    <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 mb-4">
+      <div className="flex items-center gap-2 mb-2 text-gray-500 dark:text-gray-400 text-xs font-medium">
         <SlidersHorizontal size={13} /> Filters
         {hasActiveFilters && (
           // CataloguePage.updateParams merges whatever's passed here on top of the *existing*
@@ -43,7 +43,7 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
           <button
             type="button"
             onClick={() => onChange({ category: undefined, format: undefined, yearFrom: undefined, yearTo: undefined, genre: undefined, sort: undefined })}
-            className="ml-auto flex items-center gap-1 text-indigo-600 hover:text-indigo-800"
+            className="ml-auto flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
           >
             <X size={12} /> Clear
           </button>
@@ -141,10 +141,10 @@ function YearRangeSlider({ minYear, maxYear, yearFrom, yearTo, onChange }: YearR
   };
 
   return (
-    <div className="flex items-center gap-2 text-xs text-gray-600">
+    <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
       <span className="tabular-nums w-9 text-right">{lo}</span>
       <div className="relative w-36 h-5 flex items-center">
-        <div className="absolute inset-x-0 h-1 rounded bg-gray-200" />
+        <div className="absolute inset-x-0 h-1 rounded bg-gray-200 dark:bg-gray-600" />
         <div
           className="absolute h-1 rounded bg-indigo-500"
           style={{ left: `${pct(lo)}%`, right: `${100 - pct(hi)}%` }}

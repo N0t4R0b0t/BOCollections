@@ -75,7 +75,7 @@ export function CataloguePage() {
     <AppLayout>
       <div className="p-4 sm:p-6 max-w-5xl mx-auto">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-xl font-bold text-gray-900">Catalogue</h1>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Catalogue</h1>
           <Link
             to="/items/new"
             className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700"
@@ -89,10 +89,10 @@ export function CataloguePage() {
             value={inputQ}
             onChange={(e) => setInputQ(e.target.value)}
             placeholder="Search by title, publisher, or any metadata (director, cast, distributor…)"
-            className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="flex-1 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button type="submit"
-            className="flex items-center gap-2 bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-700">
+            className="flex items-center gap-2 bg-gray-900 dark:bg-gray-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-700">
             <Search size={14} /> Search
           </button>
         </form>
@@ -102,16 +102,16 @@ export function CataloguePage() {
         {loading && <div className="flex justify-center py-12"><Spinner /></div>}
 
         {!loading && data && data.content.length === 0 && (
-          <div className="text-center py-16 text-gray-400">
+          <div className="text-center py-16 text-gray-400 dark:text-gray-500">
             <Search size={40} className="mx-auto mb-3 opacity-40" />
             <p className="font-medium">No items found</p>
-            <p className="text-sm mt-1">Try a different search or <Link to="/items/new" className="text-indigo-600 hover:underline">add a new item</Link></p>
+            <p className="text-sm mt-1">Try a different search or <Link to="/items/new" className="text-indigo-600 dark:text-indigo-400 hover:underline">add a new item</Link></p>
           </div>
         )}
 
         {!loading && data && data.content.length > 0 && (
           <>
-            <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
+            <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-800">
               {data.content.map((item) => (
                 <Link
                   key={item.id}
@@ -119,22 +119,22 @@ export function CataloguePage() {
                   className="flex items-center gap-4 p-4 hover:bg-gray-50 transition-colors"
                 >
                   {item.coverUrl
-                    ? <img src={mediaUrl(item.coverUrl)} alt={item.title} className="w-12 h-auto aspect-2/3 object-cover rounded bg-gray-100 shrink-0" />
-                    : <div className="w-12 h-auto aspect-2/3 rounded bg-gray-100 shrink-0" />
+                    ? <img src={mediaUrl(item.coverUrl)} alt={item.title} className="w-12 h-auto aspect-2/3 object-cover rounded bg-gray-100 dark:bg-gray-700 shrink-0" />
+                    : <div className="w-12 h-auto aspect-2/3 rounded bg-gray-100 dark:bg-gray-700 shrink-0" />
                   }
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
                       <CategoryBadge category={item.category} />
-                      <span className="text-xs text-gray-400">{item.format}</span>
+                      <span className="text-xs text-gray-400 dark:text-gray-500">{item.format}</span>
                     </div>
-                    <p className="font-medium text-gray-900 truncate">{item.title}</p>
-                    {item.subtitle && <p className="text-sm text-gray-500 truncate">{item.subtitle}</p>}
-                    <p className="text-xs text-gray-400 mt-0.5">
+                    <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{item.title}</p>
+                    {item.subtitle && <p className="text-sm text-gray-500 dark:text-gray-400 truncate">{item.subtitle}</p>}
+                    <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
                       {[item.publisher, item.releaseYear].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                   {item.duplicates && item.duplicates.length > 0 && (
-                    <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">
+                    <span className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950 px-2 py-0.5 rounded-full">
                       {item.duplicates.length} other version{item.duplicates.length > 1 ? 's' : ''}
                     </span>
                   )}
@@ -146,7 +146,7 @@ export function CataloguePage() {
               <div className="flex justify-center gap-2 mt-4">
                 {Array.from({ length: data.totalPages }, (_, i) => (
                   <button key={i} onClick={() => updateParams({ page: i })}
-                    className={`px-3 py-1 rounded text-sm ${i === data.number ? 'bg-indigo-600 text-white' : 'bg-white border text-gray-600 hover:bg-gray-50'}`}>
+                    className={`px-3 py-1 rounded text-sm ${i === data.number ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
                     {i + 1}
                   </button>
                 ))}

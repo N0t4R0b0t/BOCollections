@@ -26,9 +26,9 @@ interface Props {
  * Every action prop is optional so callers omit what doesn't apply to their target. */
 export function PhotoThumbnail({ src, isCover, busy, angle, onAngleChange, onCrop, onSetCover, onDelete, onClick, onMoveLeft, onMoveRight }: Props) {
   return (
-    <div className={`relative shrink-0 w-24 rounded-lg overflow-hidden border ${isCover ? 'border-2 border-indigo-500' : 'border-gray-200'}`}>
+    <div className={`relative shrink-0 w-24 rounded-lg overflow-hidden border ${isCover ? 'border-2 border-indigo-500' : 'border-gray-200 dark:border-gray-700'}`}>
       <button type="button" onClick={onClick} className="block w-full" disabled={!onClick} title={onClick ? 'View photo' : undefined}>
-        <img src={src} alt="" className={`w-full h-28 object-cover bg-gray-100 ${onClick ? 'cursor-zoom-in' : ''}`} />
+        <img src={src} alt="" className={`w-full h-28 object-cover bg-gray-100 dark:bg-gray-700 ${onClick ? 'cursor-zoom-in' : ''}`} />
       </button>
 
       {busy && (

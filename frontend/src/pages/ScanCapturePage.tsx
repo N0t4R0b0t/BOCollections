@@ -74,9 +74,9 @@ function ScanControls({
     : [];
   return (
     <>
-      <div className="flex items-start gap-2 bg-gray-100 rounded-xl px-4 py-2.5">
+      <div className="flex items-start gap-2 bg-gray-100 dark:bg-gray-700 rounded-xl px-4 py-2.5">
         {(visionBusy || finalizing) && <Spinner size="sm" />}
-        <span className="text-sm text-gray-700">{statusMessage}</span>
+        <span className="text-sm text-gray-700 dark:text-gray-300">{statusMessage}</span>
       </div>
 
       {/* Live draft preview, merged from every non-rejected finding — barcode data always wins
@@ -84,36 +84,36 @@ function ScanControls({
           you judge, before committing, whether what the barcode/vision found is good enough or
           whether a few more cover/disc photos are worth taking first. */}
       {hasGuess && (
-        <div className="border border-indigo-200 bg-indigo-50 rounded-xl p-3 space-y-2">
+        <div className="border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950 rounded-xl p-3 space-y-2">
           <div className="flex gap-3">
             {merged.coverUrl ? (
-              <img src={mediaUrl(merged.coverUrl)} alt="" className="w-14 h-14 rounded-lg object-cover border border-indigo-100 shrink-0" />
+              <img src={mediaUrl(merged.coverUrl)} alt="" className="w-14 h-14 rounded-lg object-cover border border-indigo-100 dark:border-indigo-800 shrink-0" />
             ) : previewPhoto ? (
               <img
                 src={`data:image/jpeg;base64,${previewPhoto.data}`}
                 alt=""
-                className="w-14 h-14 rounded-lg object-cover border border-indigo-100 shrink-0"
+                className="w-14 h-14 rounded-lg object-cover border border-indigo-100 dark:border-indigo-800 shrink-0"
               />
             ) : (
-              <div className="w-14 h-14 rounded-lg border border-dashed border-indigo-300 bg-white shrink-0 flex items-center justify-center text-[10px] text-indigo-300 text-center px-1">
+              <div className="w-14 h-14 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-700 bg-white dark:bg-gray-800 shrink-0 flex items-center justify-center text-[10px] text-indigo-300 text-center px-1">
                 no cover
               </div>
             )}
             <div className="space-y-0.5 min-w-0">
               {merged.existingItemId != null && merged.ownedInCollections?.includes(ownerCollectionId) && (
-                <p className="text-xs font-medium text-indigo-600">Already in this collection</p>
+                <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">Already in this collection</p>
               )}
-              <p className="font-medium text-gray-900 truncate">{merged.title ?? 'Untitled'}</p>
-              {merged.subtitle && <p className="text-sm text-gray-600 truncate">{merged.subtitle}</p>}
-              <p className="text-sm text-gray-500 truncate">
+              <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{merged.title ?? 'Untitled'}</p>
+              {merged.subtitle && <p className="text-sm text-gray-600 dark:text-gray-400 truncate">{merged.subtitle}</p>}
+              <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
                 {[merged.publisher, merged.releaseYear, merged.format].filter(Boolean).join(' · ')}
               </p>
-              {merged.barcode && <p className="text-xs text-gray-400">Barcode: {merged.barcode}</p>}
+              {merged.barcode && <p className="text-xs text-gray-400 dark:text-gray-500">Barcode: {merged.barcode}</p>}
             </div>
           </div>
 
           {missingFields.length > 0 && (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+            <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-lg px-2 py-1.5">
               Missing {missingFields.join(', ')} — capture a photo of the cover/disc and press Analyse if you want it filled in before saving.
             </p>
           )}
@@ -123,7 +123,7 @@ function ScanControls({
       {/* Bounded + independently scrollable so a long findings list never pushes the
           camera/action buttons off-screen. */}
       {(photos.length > 0 || findings.length > 0) && (
-        <div className="max-h-48 overflow-y-auto space-y-2 border border-gray-100 rounded-xl p-2">
+        <div className="max-h-48 overflow-y-auto space-y-2 border border-gray-100 dark:border-gray-800 rounded-xl p-2">
           {photos.length > 0 && (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {photos.map((p, i) => (
@@ -133,12 +133,12 @@ function ScanControls({
                       src={`data:image/jpeg;base64,${p.data}`}
                       alt={`Capture ${i + 1}`}
                       onClick={() => setLightboxIndex(i)}
-                      className="h-16 w-auto rounded-lg border-2 border-gray-300 cursor-zoom-in"
+                      className="h-16 w-auto rounded-lg border-2 border-gray-300 dark:border-gray-600 cursor-zoom-in"
                     />
                     <button
                       onClick={() => removePhoto(p.id)}
                       title="Remove this photo"
-                      className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
+                      className="absolute -top-1.5 -right-1.5 bg-gray-900 dark:bg-gray-700 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
                     >
                       ×
                     </button>
@@ -153,7 +153,7 @@ function ScanControls({
                   <select
                     value={p.angle}
                     onChange={(e) => setPhotoAngle(p.id, e.target.value as PhotoAngle)}
-                    className="w-full text-[10px] border border-gray-200 rounded px-0.5 py-0.5 bg-white text-gray-600"
+                    className="w-full text-[10px] border border-gray-200 dark:border-gray-700 rounded px-0.5 py-0.5 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400"
                   >
                     {TAGGABLE_ANGLES.map((a) => (
                       <option key={a} value={a}>{ANGLE_LABEL[a]}</option>
@@ -172,17 +172,17 @@ function ScanControls({
                 <li
                   key={f.id}
                   className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm border ${
-                    f.rejected ? 'bg-gray-50 border-gray-200 text-gray-400' : 'bg-white border-gray-200 text-gray-700'
+                    f.rejected ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300'
                   }`}
                 >
                   <span className={`truncate ${f.rejected ? 'line-through' : ''}`}>
                     <span className="font-medium">{SOURCE_LABEL[f.source]}:</span>{' '}
                     {f.data.title ?? f.data.barcode ?? '(no title found)'}
-                    {f.confidence && <span className="text-gray-400"> · {f.confidence}</span>}
+                    {f.confidence && <span className="text-gray-400 dark:text-gray-500"> · {f.confidence}</span>}
                   </span>
                   <button
                     onClick={() => rejectFinding(f.id, !f.rejected)}
-                    className="text-xs px-2 py-1 rounded-md border border-gray-200 text-gray-500 hover:bg-gray-100 shrink-0"
+                    className="text-xs px-2 py-1 rounded-md border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-100 shrink-0"
                   >
                     {f.rejected ? 'Undo' : 'Reject'}
                   </button>
@@ -197,7 +197,7 @@ function ScanControls({
         value={hint}
         onChange={(e) => setHint(e.target.value)}
         placeholder="Optional hint for analysis (e.g. first edition)…"
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
       />
 
       {/* On native, the first Capture pauses barcode scanning for the whole burst of shots
@@ -205,7 +205,7 @@ function ScanControls({
           through the camera hardware, not worth paying per-photo when taking several in a row.
           Scanning comes back automatically on Next, or right away if tapped here. */}
       {isNative && inPhotoBurst && (
-        <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-700">
+        <div className="flex items-center justify-between gap-2 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
           <span>Barcode scanning paused while taking photos</span>
           <button onClick={resumeScanning} className="font-medium underline shrink-0">Resume scanning</button>
         </div>
@@ -218,7 +218,7 @@ function ScanControls({
         <button
           onClick={handleCaptureButton}
           disabled={!cameraReady}
-          className="flex-1 flex items-center justify-center gap-2 bg-gray-900 text-white rounded-xl py-3 font-medium hover:bg-gray-800 disabled:opacity-40 transition-colors"
+          className="flex-1 flex items-center justify-center gap-2 bg-gray-900 dark:bg-gray-700 text-white rounded-xl py-3 font-medium hover:bg-gray-800 disabled:opacity-40 transition-colors"
         >
           <Camera size={18} /> {inPhotoBurst ? 'Capture another' : isNative ? 'Open camera' : 'Capture'}
         </button>
@@ -235,7 +235,7 @@ function ScanControls({
         <button
           onClick={previous}
           disabled={!canUndo || finalizing}
-          className="flex-1 flex items-center justify-center gap-2 border border-gray-200 rounded-xl py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+          className="flex-1 flex items-center justify-center gap-2 border border-gray-200 dark:border-gray-700 rounded-xl py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 disabled:opacity-40 transition-colors"
         >
           <Undo2 size={16} /> Previous
         </button>
@@ -338,7 +338,7 @@ export function ScanCapturePage() {
   if (loadError) {
     return (
       <AppLayout>
-        <div className="p-6 text-center text-red-600">{loadError}</div>
+        <div className="p-6 text-center text-red-600 dark:text-red-400">{loadError}</div>
       </AppLayout>
     );
   }
@@ -367,28 +367,28 @@ export function ScanCapturePage() {
             even after the blurred element was hidden. bg-white/90 is opaque enough on its own. */}
         <div className="flex items-center justify-between mx-3 mt-2 px-4 py-2 bg-white/90 rounded-xl shadow">
           <div className="flex items-center gap-2">
-            <ScanLine size={18} className="text-indigo-600" />
-            <span className="font-bold text-gray-900 text-sm">{session?.collectionName ?? 'Scanning'}</span>
+            <ScanLine size={18} className="text-indigo-600 dark:text-indigo-400" />
+            <span className="font-bold text-gray-900 dark:text-gray-100 text-sm">{session?.collectionName ?? 'Scanning'}</span>
           </div>
-          <button onClick={() => navigate('/scan')} className="text-gray-400 hover:text-gray-600 p-1">
+          <button onClick={() => navigate('/scan')} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 p-1">
             <X size={18} />
           </button>
         </div>
 
         {cameraError && (
-          <div className="mx-3 mt-2 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+          <div className="mx-3 mt-2 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
             Camera error: {cameraError}
           </div>
         )}
 
         {(moduleStatus === 'checking' || moduleStatus === 'installing') && (
-          <div className="mx-3 mt-2 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-700">
+          <div className="mx-3 mt-2 flex items-center gap-2 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-sm text-amber-700 dark:text-amber-400">
             <Spinner size="sm" />
             Preparing barcode scanner (one-time download)…
           </div>
         )}
         {moduleStatus === 'unavailable' && (
-          <div className="mx-3 mt-2 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+          <div className="mx-3 mt-2 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
             Couldn't set up the barcode scanner on this device — try the Capture/Analyse photo flow instead.
           </div>
         )}
@@ -491,10 +491,10 @@ export function ScanCapturePage() {
         )}
 
         {session && (
-          <div className="mx-3 mb-3 bg-white rounded-xl shadow-lg overflow-hidden shrink-0">
+          <div className="mx-3 mb-3 bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden shrink-0">
             <button
               onClick={() => setDrawerOpen((v) => !v)}
-              className="w-full flex items-center justify-center gap-2 py-2 text-gray-500"
+              className="w-full flex items-center justify-center gap-2 py-2 text-gray-500 dark:text-gray-400"
             >
               {drawerOpen ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
               <span className="text-xs truncate max-w-[70vw]">{drawerOpen ? 'Hide' : statusMessage}</span>
@@ -504,7 +504,7 @@ export function ScanCapturePage() {
                 <ScanControls {...controlsProps} />
                 <button
                   onClick={() => navigate(`/scan/${id}/review`)}
-                  className="w-full text-sm text-indigo-600 hover:text-indigo-800 py-1 text-center"
+                  className="w-full text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 py-1 text-center"
                 >
                   Done scanning — go to review
                 </button>
@@ -521,16 +521,16 @@ export function ScanCapturePage() {
       <div className="p-4 max-w-lg mx-auto space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ScanLine size={20} className="text-indigo-600" />
-            <h1 className="text-lg font-bold text-gray-900">{session?.collectionName ?? 'Scanning'}</h1>
+            <ScanLine size={20} className="text-indigo-600 dark:text-indigo-400" />
+            <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">{session?.collectionName ?? 'Scanning'}</h1>
           </div>
-          <button onClick={() => navigate('/scan')} className="text-gray-400 hover:text-gray-600 p-1">
+          <button onClick={() => navigate('/scan')} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 p-1">
             <X size={20} />
           </button>
         </div>
 
         {cameraError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+          <div className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
             Camera error: {cameraError}
           </div>
         )}
@@ -563,7 +563,7 @@ export function ScanCapturePage() {
             </div>
 
             {noFocusControl && (
-              <p className="text-xs text-amber-600 text-center">
+              <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
                 This camera doesn't expose any focus control to the browser — hold the item steady at a close, well-lit distance.
               </p>
             )}
@@ -574,7 +574,7 @@ export function ScanCapturePage() {
 
         <button
           onClick={() => navigate(`/scan/${id}/review`)}
-          className="w-full text-sm text-indigo-600 hover:text-indigo-800 py-2 text-center"
+          className="w-full text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 py-2 text-center"
         >
           Done scanning — go to review
         </button>

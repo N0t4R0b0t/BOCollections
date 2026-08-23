@@ -91,32 +91,32 @@ export function ScanReviewPage() {
       <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ScanLine size={20} className="text-indigo-600" />
-            <h1 className="text-lg font-bold text-gray-900">Review drafts</h1>
+            <ScanLine size={20} className="text-indigo-600 dark:text-indigo-400" />
+            <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Review drafts</h1>
           </div>
-          <button onClick={() => navigate('/scan')} className="text-gray-400 hover:text-gray-600 p-1">
+          <button onClick={() => navigate('/scan')} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 p-1">
             <X size={20} />
           </button>
         </div>
 
         {selected.length === 2 && (
-          <div className="flex items-center justify-between bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2.5">
-            <span className="text-sm text-indigo-800">2 drafts selected — merge into one?</span>
+          <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 rounded-xl px-4 py-2.5">
+            <span className="text-sm text-indigo-800 dark:text-indigo-300">2 drafts selected — merge into one?</span>
             <div className="flex gap-2">
               <button onClick={handleMerge} className="flex items-center gap-1 bg-indigo-600 text-white text-xs font-medium px-3 py-1.5 rounded-lg hover:bg-indigo-700">
                 <GitMerge size={14} /> Merge
               </button>
-              <button onClick={() => setSelected([])} className="text-xs text-indigo-600 hover:text-indigo-800 px-2">Cancel</button>
+              <button onClick={() => setSelected([])} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 px-2">Cancel</button>
             </div>
           </div>
         )}
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         {isLoading && <div className="flex justify-center py-12"><Spinner /></div>}
 
         {!isLoading && pending.length === 0 && skipped.length === 0 && (
-          <div className="text-center py-16 text-gray-400">
+          <div className="text-center py-16 text-gray-400 dark:text-gray-500">
             <ScanLine size={48} className="mx-auto mb-3 opacity-40" />
             <p className="font-medium">Nothing to review</p>
             <p className="text-sm mt-1">Scan some items or check back after your next session</p>
@@ -128,8 +128,8 @@ export function ScanReviewPage() {
         </div>
 
         {skipped.length > 0 && (
-          <details className="bg-white rounded-xl border border-gray-200 p-4">
-            <summary className="text-sm font-medium text-gray-600 cursor-pointer">
+          <details className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+            <summary className="text-sm font-medium text-gray-600 dark:text-gray-400 cursor-pointer">
               Skipped this session ({skipped.length}) — already in this collection
             </summary>
             <div className="space-y-3 mt-3">
@@ -257,36 +257,36 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
   const extraRows = extraFieldRows(draft.metadata);
 
   return (
-    <div className={`bg-white rounded-xl border p-4 space-y-2 ${selected ? 'border-indigo-400 ring-1 ring-indigo-300' : 'border-gray-200'}`}>
+    <div className={`bg-white dark:bg-gray-800 rounded-xl border p-4 space-y-2 ${selected ? 'border-indigo-400 ring-1 ring-indigo-300' : 'border-gray-200 dark:border-gray-700'}`}>
       <div className="flex gap-3">
         <input type="checkbox" checked={selected} onChange={onToggleSelect} className="mt-1.5" title="Select for merge" />
         {image ? (
-          <img src={image} alt="" className="w-14 h-14 rounded-lg object-cover shrink-0 bg-gray-100" />
+          <img src={image} alt="" className="w-14 h-14 rounded-lg object-cover shrink-0 bg-gray-100 dark:bg-gray-700" />
         ) : (
-          <div className="w-14 h-14 rounded-lg bg-gray-100 shrink-0" />
+          <div className="w-14 h-14 rounded-lg bg-gray-100 dark:bg-gray-700 shrink-0" />
         )}
         <div className="flex-1 min-w-0">
           {!editing ? (
             <>
-              <p className="font-medium text-gray-900 truncate">{draft.title || 'Untitled item'}</p>
-              {draft.subtitle && <p className="text-xs text-gray-500 truncate">{draft.subtitle}</p>}
-              <p className="text-xs text-gray-500">{draft.format || '—'} {draft.releaseYear ? `· ${draft.releaseYear}` : ''}</p>
+              <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{draft.title || 'Untitled item'}</p>
+              {draft.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{draft.subtitle}</p>}
+              <p className="text-xs text-gray-500 dark:text-gray-400">{draft.format || '—'} {draft.releaseYear ? `· ${draft.releaseYear}` : ''}</p>
             </>
           ) : (
             <div className="space-y-2">
               <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title"
-                className="w-full border border-gray-300 rounded-lg px-2 py-1 text-sm" />
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm" />
               <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Subtitle / edition"
-                className="w-full border border-gray-300 rounded-lg px-2 py-1 text-sm" />
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm" />
               <div className="grid grid-cols-2 gap-2">
                 <select value={category} onChange={(e) => setCategory(e.target.value as MediaCategory)}
-                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm">
+                  className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm">
                   {(Object.keys(CATEGORY_LABELS) as MediaCategory[]).map((c) => (
                     <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
                   ))}
                 </select>
                 <select value={format} onChange={(e) => setFormat(e.target.value)}
-                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm">
+                  className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm">
                   {(FORMATS_BY_CATEGORY[category] ?? []).map((f) => (
                     <option key={f} value={f}>{f}</option>
                   ))}
@@ -294,19 +294,19 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input value={publisher} onChange={(e) => setPublisher(e.target.value)} placeholder="Publisher / label"
-                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm" />
+                  className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm" />
                 <input value={releaseYear} onChange={(e) => setReleaseYear(e.target.value)} placeholder="Year" type="number"
-                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm" />
+                  className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm" />
               </div>
               <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description" rows={2}
-                className="w-full border border-gray-300 rounded-lg px-2 py-1 text-sm resize-y" />
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-sm resize-y" />
             </div>
           )}
           <div className="flex gap-1.5 mt-1.5 flex-wrap">
-            {variantFlag && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Possible different edition</span>}
-            {unmatchedFlag && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">Unmatched — needs review</span>}
-            {usingGenericImage && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Generic online image</span>}
-            {draft.duplicateOfDraftId && <span className="text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">Scanned twice this session</span>}
+            {variantFlag && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-400">Possible different edition</span>}
+            {unmatchedFlag && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400">Unmatched — needs review</span>}
+            {usingGenericImage && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-400">Generic online image</span>}
+            {draft.duplicateOfDraftId && <span className="text-xs px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-400">Scanned twice this session</span>}
           </div>
         </div>
       </div>
@@ -316,7 +316,7 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
           purely informational: it never blocks approving, just makes sure buying a second edition
           on purpose stays a deliberate choice instead of an accident. */}
       {draft.relatedEditions && draft.relatedEditions.length > 0 && (
-        <div className="flex items-start gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs text-indigo-800">
+        <div className="flex items-start gap-2 bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 rounded-lg px-3 py-2 text-xs text-indigo-800 dark:text-indigo-300">
           <Layers size={14} className="mt-0.5 shrink-0" />
           <div>
             You already own {draft.relatedEditions.length === 1 ? 'an edition' : `${draft.relatedEditions.length} editions`} of this:{' '}
@@ -395,13 +395,13 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
       )}
 
       {extraRows.length > 0 && (
-        <details className="border-t border-gray-100 pt-2">
-          <summary className="text-xs font-medium text-gray-500 cursor-pointer">Extra details</summary>
+        <details className="border-t border-gray-100 dark:border-gray-800 pt-2">
+          <summary className="text-xs font-medium text-gray-500 dark:text-gray-400 cursor-pointer">Extra details</summary>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs mt-2">
             {extraRows.map(({ key, label, render, value }) => (
               <Fragment key={key}>
-                <dt className="text-gray-400">{label}</dt>
-                <dd className="text-gray-800">{render(value)}</dd>
+                <dt className="text-gray-400 dark:text-gray-500">{label}</dt>
+                <dd className="text-gray-800 dark:text-gray-200">{render(value)}</dd>
               </Fragment>
             ))}
           </dl>
@@ -420,7 +420,7 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
             >
               Save
             </button>
-            <button onClick={onEdit} className="px-3 py-1.5 text-sm text-gray-500 hover:bg-gray-50 rounded-lg">Cancel</button>
+            <button onClick={onEdit} className="px-3 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50 rounded-lg">Cancel</button>
           </>
         ) : (
           <>
@@ -434,12 +434,12 @@ function DraftCard({ draft, sessionId, busy, editing, selected, addAnywayLabel, 
             <Link
               to={`/scan/${sessionId}/drafts/${draft.id}/photos`}
               title="Add more photos or re-run AI vision"
-              className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-50"
+              className="p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-700 hover:bg-gray-50"
             >
               <Camera size={14} />
             </Link>
-            <button onClick={onEdit} className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-50"><Pencil size={14} /></button>
-            <button onClick={onDiscard} disabled={busy} className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50"><Trash2 size={14} /></button>
+            <button onClick={onEdit} className="p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-700 hover:bg-gray-50"><Pencil size={14} /></button>
+            <button onClick={onDiscard} disabled={busy} className="p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:text-red-500 hover:bg-red-50"><Trash2 size={14} /></button>
           </>
         )}
       </div>

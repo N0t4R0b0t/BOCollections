@@ -14,10 +14,10 @@ interface Props {
 }
 
 const STATUS_ICON = {
-  OWNED: <CheckCircle size={16} className="text-blue-500" />,
-  DIFFERENT_VERSION: <AlertCircle size={16} className="text-amber-500" />,
-  NOT_OWNED: <Plus size={16} className="text-green-500" />,
-  INTERESTING: <Sparkles size={16} className="text-orange-500" />,
+  OWNED: <CheckCircle size={16} className="text-blue-500 dark:text-blue-400" />,
+  DIFFERENT_VERSION: <AlertCircle size={16} className="text-amber-500 dark:text-amber-400" />,
+  NOT_OWNED: <Plus size={16} className="text-green-500 dark:text-green-400" />,
+  INTERESTING: <Sparkles size={16} className="text-orange-500 dark:text-orange-400" />,
 };
 
 export function ThriftItemCard({ item, onClose }: Props) {
@@ -66,11 +66,11 @@ export function ThriftItemCard({ item, onClose }: Props) {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 animate-in slide-in-from-bottom duration-200">
-      <div className="bg-white rounded-t-2xl shadow-2xl border-t border-gray-200 p-4 max-w-lg mx-auto">
+      <div className="bg-white dark:bg-gray-800 rounded-t-2xl shadow-2xl border-t border-gray-200 dark:border-gray-700 p-4 max-w-lg mx-auto">
         <div className="flex items-center justify-between mb-3">
-          <div className="w-10 h-1 rounded-full bg-gray-300 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
+          <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-gray-600 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
           <button onClick={onClose} className="ml-auto p-1 rounded-full hover:bg-gray-100 transition-colors">
-            <X size={18} className="text-gray-500" />
+            <X size={18} className="text-gray-500 dark:text-gray-400" />
           </button>
         </div>
 
@@ -82,12 +82,12 @@ export function ThriftItemCard({ item, onClose }: Props) {
           {item.confidence && <Badge variant="gray" className="ml-auto text-xs">{item.confidence}</Badge>}
         </div>
 
-        <p className="font-semibold text-gray-900 text-base leading-snug">{item.title}</p>
+        <p className="font-semibold text-gray-900 dark:text-gray-100 text-base leading-snug">{item.title}</p>
         {item.artistOrAuthor && (
-          <p className="text-sm text-gray-500 mt-0.5">{item.artistOrAuthor}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{item.artistOrAuthor}</p>
         )}
         {item.format && (
-          <p className="text-xs text-gray-400 mt-0.5">{item.format}</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{item.format}</p>
         )}
 
         {!showPicker ? (
@@ -95,7 +95,7 @@ export function ThriftItemCard({ item, onClose }: Props) {
             {item.itemId && (
               <button
                 onClick={() => navigate(`/items/${item.itemId}`)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 transition-colors"
               >
                 <ExternalLink size={14} />
                 View item
@@ -116,14 +116,14 @@ export function ThriftItemCard({ item, onClose }: Props) {
             <select
               value={collectionId}
               onChange={(e) => setCollectionId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="" disabled>Add to which collection?</option>
               {collections.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
             <div className="flex gap-2">
               <button
                 onClick={handleScanToAdd}
@@ -134,7 +134,7 @@ export function ThriftItemCard({ item, onClose }: Props) {
               </button>
               <button
                 onClick={() => setShowPicker(false)}
-                className="px-3 py-2 rounded-lg text-sm text-gray-500 hover:bg-gray-50"
+                className="px-3 py-2 rounded-lg text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50"
               >
                 Cancel
               </button>

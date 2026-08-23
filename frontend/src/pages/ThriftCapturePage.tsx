@@ -50,26 +50,26 @@ export function ThriftCapturePage() {
   return (
     <AppLayout>
       <div className="flex flex-col h-full min-h-[calc(100vh-4rem)]">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-white">
-          <div className="flex items-center gap-2 text-gray-900">
-            <ShoppingBag size={18} className="text-indigo-600" />
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+          <div className="flex items-center gap-2 text-gray-900 dark:text-gray-100">
+            <ShoppingBag size={18} className="text-indigo-600 dark:text-indigo-400" />
             <span className="font-semibold text-sm">{session?.location || 'Thrifting'}</span>
           </div>
-          <button onClick={() => navigate('/thrift')} className="text-gray-400 hover:text-gray-600 p-1">
+          <button onClick={() => navigate('/thrift')} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 p-1">
             <X size={20} />
           </button>
         </div>
 
-        <div className="flex border-b border-gray-200 bg-white">
+        <div className="flex border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
           <button
             onClick={() => setMode('SHELF')}
-            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${mode === 'SHELF' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-500'}`}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${mode === 'SHELF' ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400' : 'text-gray-500 dark:text-gray-400'}`}
           >
             Shelf mode
           </button>
           <button
             onClick={() => setMode('HELD_ITEM')}
-            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${mode === 'HELD_ITEM' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-500'}`}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${mode === 'HELD_ITEM' ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400' : 'text-gray-500 dark:text-gray-400'}`}
           >
             Held item mode
           </button>
@@ -230,13 +230,13 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
           {flash && <div className="absolute inset-0 bg-white pointer-events-none animate-[capture-flash_300ms_ease-out] z-10" />}
 
           {cameraError && (
-            <div className="absolute inset-0 flex items-center justify-center bg-gray-900 p-6">
+            <div className="absolute inset-0 flex items-center justify-center bg-gray-900 dark:bg-gray-700 p-6">
               <p className="text-red-400 text-sm text-center">{cameraError}</p>
             </div>
           )}
 
           {errorMsg && (
-            <div className="absolute inset-x-4 top-4 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+            <div className="absolute inset-x-4 top-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
               {errorMsg}
             </div>
           )}
@@ -266,7 +266,7 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                         <img src={s.dataUrl} alt="" className="h-14 w-14 object-cover rounded-lg border-2 border-white/40" />
                         <button
                           onClick={() => dispatch({ type: 'REMOVE_SHOT', id: s.id })}
-                          className="absolute -top-1.5 -right-1.5 bg-gray-900 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
+                          className="absolute -top-1.5 -right-1.5 bg-gray-900 dark:bg-gray-700 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] leading-none"
                         >
                           ×
                         </button>
@@ -294,21 +294,21 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
       )}
 
       {phase === 'RESULTS' && (
-        <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 p-4">
+        <div className="flex-1 min-h-0 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
               {results.length} item{results.length !== 1 ? 's' : ''} found, sorted by match
             </p>
             <button
               onClick={() => dispatch({ type: 'SHOOT_MORE' })}
-              className="flex items-center gap-1.5 text-sm text-indigo-600 hover:text-indigo-800"
+              className="flex items-center gap-1.5 text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
             >
               <CameraIcon size={14} /> Shoot more
             </button>
           </div>
 
           {results.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-8">Nothing identified in those photos.</p>
+            <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-8">Nothing identified in those photos.</p>
           ) : (
             <div className="space-y-2">
               {results.map((sighting) => {
@@ -320,9 +320,9 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                   <button
                     key={sighting.id}
                     onClick={() => dispatch({ type: 'SELECT_SIGHTING', id: sighting.id })}
-                    className="w-full flex items-center gap-3 bg-white border border-gray-200 rounded-xl p-3 text-left hover:bg-gray-50"
+                    className="w-full flex items-center gap-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-left hover:bg-gray-50"
                   >
-                    <div className="w-14 h-14 rounded-lg bg-gray-100 shrink-0 overflow-hidden">
+                    <div className="w-14 h-14 rounded-lg bg-gray-100 dark:bg-gray-700 shrink-0 overflow-hidden">
                       {previewPhoto && (
                         <BboxThumbnail
                           photoUrl={mediaUrl(previewPhoto.url) ?? ''}
@@ -333,8 +333,8 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                     </div>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: OWNED_STATUS_COLOR[sighting.ownedStatus] }} />
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 truncate">{sighting.title}</p>
-                      <p className="text-xs text-gray-500">
+                      <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{sighting.title}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
                         {OWNED_STATUS_LABEL[sighting.ownedStatus]}
                         {sighting.photos.length > 1 ? ` · seen in ${sighting.photos.length} photos` : ''}
                       </p>
@@ -418,26 +418,26 @@ function HeldItemModePanel({ sessionId, collectionIds }: { sessionId: number; co
       </div>
 
       {cameraError && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+        <div className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
           Camera error: {cameraError}
         </div>
       )}
 
       {(moduleStatus === 'checking' || moduleStatus === 'installing') && (
-        <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-700">
+        <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-sm text-amber-700 dark:text-amber-400">
           <Spinner size="sm" />
           Preparing barcode scanner (one-time download)…
         </div>
       )}
       {moduleStatus === 'unavailable' && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+        <div className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-xl p-3 text-sm text-red-700 dark:text-red-400">
           Couldn't set up the barcode scanner on this device.
         </div>
       )}
 
-      <div className="flex items-start gap-2 bg-gray-100 rounded-xl px-4 py-2.5">
+      <div className="flex items-start gap-2 bg-gray-100 dark:bg-gray-700 rounded-xl px-4 py-2.5">
         {(phase === 'IDENTIFYING' || phase === 'CONFIRMING' || phase === 'CLASSIFYING') && <Spinner size="sm" />}
-        <span className="text-sm text-gray-700">{statusMessage}</span>
+        <span className="text-sm text-gray-700 dark:text-gray-300">{statusMessage}</span>
       </div>
 
       {/* Native has no continuous presence signal to auto-fire OCR from (see useHeldItemLoop) —
@@ -446,7 +446,7 @@ function HeldItemModePanel({ sessionId, collectionIds }: { sessionId: number; co
       {isNative && phase === 'IDLE' && (
         <button
           onClick={identifyWithoutBarcode}
-          className="w-full border border-gray-300 text-gray-700 rounded-lg py-2 text-sm font-medium hover:bg-gray-50 transition-colors"
+          className="w-full border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg py-2 text-sm font-medium hover:bg-gray-50 transition-colors"
         >
           Can't read a barcode — tap to identify
         </button>

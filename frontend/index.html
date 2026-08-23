@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#6366f1" />
     <title>BOCollections</title>
+    <script>
+      // Runs before the app bundle loads, so the very first paint is already correctly themed
+      // instead of flashing light mode for a moment — themeStore.ts does the same resolution
+      // logic once React boots and keeps it in sync from then on.
+      (function () {
+        try {
+          var t = localStorage.getItem('theme');
+          var dark = t === 'dark' || (t !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

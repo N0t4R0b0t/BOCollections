@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* Tailwind v4's `dark:` defaults to a prefers-color-scheme media query with no way to override
+   it — this makes it respond to a `.dark` class on <html> instead (toggled by themeStore/App.tsx),
+   so the user's explicit Light/Dark/System choice always wins over (or matches, for "system")
+   the OS preference, rather than being locked to whatever the OS says. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-primary: #6366f1;
   --color-primary-dark: #4f46e5;
@@ -10,7 +16,7 @@
 }
 
 body {
-  @apply bg-gray-50 text-gray-900 antialiased;
+  @apply bg-gray-50 text-gray-900 antialiased dark:bg-gray-900 dark:text-gray-100;
 }
 
 @keyframes scanline {
