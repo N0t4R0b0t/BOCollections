@@ -137,6 +137,18 @@ public class ThriftSessionController {
         return ResponseEntity.ok(thriftSessionService.analyzeStoredShelfPhoto(id, photoId, collectionIds, userId(auth)));
     }
 
+    @PostMapping("/{id}/shelf/photos/{photoId}/retry")
+    @Operation(
+        summary = "Retry a permanently-failed shelf photo",
+        description = "Resets the attempt count so ShelfPhotoProcessingTask picks it back up on its next tick — " +
+                      "returns immediately rather than running analysis inline (see /shelf/photos/{photoId}/analyze " +
+                      "for the synchronous alternative)."
+    )
+    public ResponseEntity<Void> retryShelfPhoto(@PathVariable Long id, @PathVariable Long photoId, Authentication auth) {
+        thriftSessionService.retryShelfPhoto(id, photoId, userId(auth));
+        return ResponseEntity.accepted().build();
+    }
+
     @DeleteMapping("/{id}/shelf/photos/{photoId}")
     @Operation(summary = "Delete a raw shelf photo")
     public ResponseEntity<Void> deleteShelfPhoto(@PathVariable Long id, @PathVariable Long photoId, Authentication auth) {

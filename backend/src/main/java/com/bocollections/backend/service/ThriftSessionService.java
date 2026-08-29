@@ -664,6 +664,18 @@ public class ThriftSessionService {
         });
     }
 
+    /** Resets a permanently-failed shelf photo's attempt count so ShelfPhotoProcessingTask picks
+     * it back up on its next tick — the frontend's "failed" badge is now the only user-facing
+     * retry affordance, since analysis itself is no longer client-driven. */
+    @Transactional
+    public void retryShelfPhoto(Long sessionId, Long shelfPhotoId, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        ThriftShelfPhoto photo = shelfPhotoRepository.findByIdAndSessionId(shelfPhotoId, sessionId)
+                .orElseThrow(() -> new NotFoundException("Photo not found: " + shelfPhotoId));
+        photo.setAnalyzeAttempts(0);
+        shelfPhotoRepository.save(photo);
+    }
+
     /** A shelf photo whose owning session no longer exists (see ShelfPhotoProcessingTask) —
      * marked done with nothing found so background processing stops picking it up forever. */
     @Transactional

@@ -15,14 +15,6 @@ import type {
 // up, so those need enough headroom for that whole sequence to finish rather than racing it.
 const DEFAULT_TIMEOUT_MS = 30_000;
 const VISION_TIMEOUT_MS = 110_000;
-// A shelf photo asks the model to find and describe every item in frame (measured: a single
-// real, densely-packed shelf photo — ~115 spines — took 127s end to end), not just read one
-// cover, so it needs real headroom beyond the single-item VISION_TIMEOUT_MS. Confirmed live: the
-// backend was still successfully streaming back a full 115-item result set well past 110s when
-// the old timeout cut the connection out from under it (a real ClientAbortException server-side,
-// not a slow/broken analysis).
-const SHELF_VISION_TIMEOUT_MS = 180_000;
-
 // Web is always served by the same origin as the API (nginx/Vite proxy /api → backend), so a
 // relative baseURL just works. The native app shell has no such origin — its WebView loads a
 // locally bundled build with nothing behind it — so on native the user-configured server URL
@@ -204,29 +196,24 @@ export const apiClient = {
     }, { timeout: VISION_TIMEOUT_MS }),
   classifyThriftItem: (sessionId: number, data: ThriftClassifyInput) =>
     http.post<ThriftClassifyResult>(`/thrift-sessions/${sessionId}/classify`, data),
-  // Photos are scanned sequentially server-side — timeout scales with batch size rather than
-  // reusing a flat cap, which would race a multi-shot analyze pass. shelfPhotoId, when a photo has
-  // one, marks that ThriftShelfPhoto row analyzed server-side so progress survives a reload.
-  analyzeShelf: (sessionId: number, photos: { imageBase64: string; imageMimeType: string; shelfPhotoId?: number }[], collectionIds: number[]) =>
-    http.post<ThriftSighting[]>(`/thrift-sessions/${sessionId}/shelf/analyze`, {
-      photos, collectionIds,
-    }, { timeout: SHELF_VISION_TIMEOUT_MS * photos.length }),
   addThriftSightingPhotos: (sessionId: number, sightingId: number, photos: ThriftSightingPhotoInput[]) =>
     http.post<ThriftSighting>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/photos`, { photos }),
   deleteThriftSightingPhoto: (sessionId: number, sightingId: number, photoId: number) =>
     http.delete<ThriftSighting>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/photos/${photoId}`),
-  // Raw shelf photos — persisted independent of whether analyzeShelf matches anything, so the
-  // trip page's photo carousel survives leaving/re-entering a trip. See ThriftShelfPhoto.
+  // Raw shelf photos — persisted independent of whether analysis matches anything, so the trip
+  // page's photo carousel survives leaving/re-entering a trip. See ThriftShelfPhoto. Analysis
+  // itself runs entirely server-side (ShelfPhotoProcessingTask) — the frontend never calls an
+  // analyze endpoint directly, only persists (below) and polls getThriftShelfPhotos for status.
   saveThriftShelfPhoto: (sessionId: number, imageBase64: string, imageMimeType = 'image/jpeg') =>
     http.post<ThriftShelfPhoto>(`/thrift-sessions/${sessionId}/shelf/photos`, { imageBase64, imageMimeType }),
   getThriftShelfPhotos: (sessionId: number) =>
     http.get<ThriftShelfPhoto[]>(`/thrift-sessions/${sessionId}/shelf/photos`),
   deleteThriftShelfPhoto: (sessionId: number, photoId: number) =>
     http.delete<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}`),
-  // "Analyze remaining photos" — re-runs analysis on an already-persisted, not-yet-analyzed shot
-  // sourced from storage (no local pixel data survives a reload for a restored shot).
-  analyzeStoredShelfPhoto: (sessionId: number, photoId: number, collectionIds: number[]) =>
-    http.post<ThriftSighting[]>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}/analyze`, { collectionIds }, { timeout: SHELF_VISION_TIMEOUT_MS }),
+  // Resets a permanently-failed photo's attempt count so the background worker picks it back up
+  // on its next tick — returns immediately, doesn't run analysis inline.
+  retryThriftShelfPhoto: (sessionId: number, photoId: number) =>
+    http.post<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}/retry`),
   reextractThriftSighting: (sessionId: number, sightingId: number, hint?: string) =>
     http.post<ExtractResponse>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/reextract`, { hint }, { timeout: VISION_TIMEOUT_MS }),
   updateThriftSighting: (sessionId: number, sightingId: number, data: ThriftSightingUpdateInput) =>

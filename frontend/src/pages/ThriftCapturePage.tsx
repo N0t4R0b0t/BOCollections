@@ -101,12 +101,12 @@ export function ThriftCapturePage() {
 interface Shot {
   id: string;
   dataUrl: string;
-  // Present for a shot not yet persisted server-side (needed to send to analyzeShelf); absent for
-  // a shot restored from the backend on mount, which is already durably saved and doesn't need
-  // re-sending.
+  // Present for a shot not yet persisted server-side (needed by persistShots to upload it);
+  // absent for a shot restored from the backend, which is already durably saved and has no local
+  // pixel data to re-send.
   base64?: string;
   // Set once ThriftShelfPhoto persistence succeeds (see persistShots) — lets REMOVE_SHOT clean up
-  // the server-side row too, and lets LOAD_SHOTS on mount dedupe against shots already in state.
+  // the server-side row too, and lets SYNC_SHELF_PHOTOS dedupe against shots already in state.
   photoId?: number;
 }
 
@@ -237,17 +237,26 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
         state.shots.filter((s) => s.photoId != null).map((s) => [s.photoId as number, s]),
       );
       const newShots: Shot[] = [];
-      const analysisUpdates: Record<string, ShotAnalysisStatus> = {};
+      // Rebuilt (not merged forward) for every localId this sync actually reports on, so a
+      // failed→queued transition (e.g. after retryShot resets attempts server-side) correctly
+      // clears the stale 'failed' entry instead of leaving it stuck — spreading a sparse update
+      // over the old map would silently keep whatever was there before for any photo whose new
+      // status is "queued" (p.status undefined), since there'd be no key to overwrite it with.
+      const nextShotAnalysis = { ...state.shotAnalysis };
       for (const p of action.photos) {
         const existing = existingByPhotoId.get(p.photoId);
         const localId = existing ? existing.id : `shelf-${p.photoId}`;
         if (!existing) newShots.push({ id: localId, dataUrl: p.dataUrl, photoId: p.photoId });
-        if (p.status) analysisUpdates[localId] = p.status;
+        if (p.status) {
+          nextShotAnalysis[localId] = p.status;
+        } else {
+          delete nextShotAnalysis[localId];
+        }
       }
       return {
         ...state,
         shots: [...state.shots, ...newShots],
-        shotAnalysis: { ...state.shotAnalysis, ...analysisUpdates },
+        shotAnalysis: nextShotAnalysis,
       };
     }
     case 'LOAD_RESULTS':
@@ -466,6 +475,16 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
     if (shot.photoId != null) {
       void apiClient.deleteThriftShelfPhoto(sessionId, shot.photoId).catch(() => {});
     }
+  };
+
+  // Resets the failed photo's attempt count server-side — the background worker picks it back up
+  // within a poll cycle or two, at which point the badge naturally clears back to queued/done on
+  // its own (no local status dispatch needed; nothing analysis-related is tracked client-side).
+  const retryShot = (shot: Shot) => {
+    if (shot.photoId == null) return;
+    void apiClient.retryThriftShelfPhoto(sessionId, shot.photoId).catch((e: unknown) => {
+      dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't retry that photo") });
+    });
   };
 
   const downloadShot = (photo: { id: string | number; src: string }) => {
@@ -687,9 +706,13 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
                     </div>
                   )}
                   {analysis?.status === 'failed' && (
-                    <div title="AI Vision couldn't analyze this photo after several attempts" className="absolute -bottom-1.5 -right-1.5 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
+                    <button
+                      onClick={() => retryShot(s)}
+                      title="AI Vision couldn't analyze this photo after several attempts — tap to retry"
+                      className="absolute -bottom-1.5 -right-1.5 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900"
+                    >
                       <AlertTriangle size={11} />
-                    </div>
+                    </button>
                   )}
                   {!analysis && (
                     <div title="Queued for AI Vision" className="absolute -bottom-1.5 -right-1.5 bg-gray-300 dark:bg-gray-600 text-gray-600 dark:text-gray-300 rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
