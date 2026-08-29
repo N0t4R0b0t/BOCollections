@@ -106,10 +106,15 @@ public class CollectionService {
     }
 
     @Transactional(readOnly = true)
-    public Page<CollectionEntryResponse> getEntries(Long collectionId, String q, Pageable pageable) {
+    public void assertExists(Long collectionId) {
         if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public Page<CollectionEntryResponse> getEntries(Long collectionId, String q, Pageable pageable) {
+        assertExists(collectionId);
         Page<CollectionEntry> page = entryRepository.searchByCollectionId(collectionId, q == null ? "" : q, pageable);
 
         // Batch-load all items on this page in one query instead of one query per entry.
@@ -128,18 +133,14 @@ public class CollectionService {
      */
     @Transactional(readOnly = true)
     public Optional<CollectionEntryResponse> findEntryForItem(Long collectionId, Long itemId) {
-        if (!collectionRepository.existsById(collectionId)) {
-            throw new ForbiddenException("Collection not found");
-        }
+        assertExists(collectionId);
         return entryRepository.findByCollectionIdAndItemId(collectionId, itemId)
                 .map(e -> toEntryResponse(e, itemRepository.findById(e.getItemId()).orElse(null)));
     }
 
     @Transactional
     public CollectionEntryResponse addEntry(Long collectionId, CollectionEntryRequest req, Long userId) {
-        if (!collectionRepository.existsById(collectionId)) {
-            throw new ForbiddenException("Collection not found");
-        }
+        assertExists(collectionId);
         if (entryRepository.existsByCollectionIdAndItemId(collectionId, req.getItemId())) {
             throw new ConflictException("Item already in this collection");
         }
@@ -162,9 +163,7 @@ public class CollectionService {
 
     @Transactional
     public CollectionEntryResponse updateEntry(Long collectionId, Long entryId, CollectionEntryRequest req) {
-        if (!collectionRepository.existsById(collectionId)) {
-            throw new ForbiddenException("Collection not found");
-        }
+        assertExists(collectionId);
         CollectionEntry entry = entryRepository.findById(entryId)
                 .filter(e -> e.getCollectionId().equals(collectionId))
                 .orElseThrow(() -> new NotFoundException("Entry not found: " + entryId));
@@ -182,9 +181,7 @@ public class CollectionService {
 
     @Transactional
     public void removeEntry(Long collectionId, Long entryId) {
-        if (!collectionRepository.existsById(collectionId)) {
-            throw new ForbiddenException("Collection not found");
-        }
+        assertExists(collectionId);
         CollectionEntry entry = entryRepository.findById(entryId)
                 .filter(e -> e.getCollectionId().equals(collectionId))
                 .orElseThrow(() -> new NotFoundException("Entry not found: " + entryId));

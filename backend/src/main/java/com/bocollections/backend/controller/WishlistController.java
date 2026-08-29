@@ -4,8 +4,8 @@ import com.bocollections.backend.dto.WishlistItemRequest;
 import com.bocollections.backend.dto.WishlistItemResponse;
 import com.bocollections.backend.entity.WishlistItem;
 import com.bocollections.backend.exception.NotFoundException;
-import com.bocollections.backend.repository.CollectionRepository;
 import com.bocollections.backend.repository.WishlistItemRepository;
+import com.bocollections.backend.service.CollectionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -28,22 +28,16 @@ import java.util.List;
 public class WishlistController {
 
     private final WishlistItemRepository wishlistItemRepository;
-    private final CollectionRepository collectionRepository;
+    private final CollectionService collectionService;
 
     private Long userId(Authentication auth) {
         return Long.parseLong(auth.getPrincipal().toString());
     }
 
-    private void assertCollectionExists(Long collectionId) {
-        if (!collectionRepository.existsById(collectionId)) {
-            throw new NotFoundException("Collection not found: " + collectionId);
-        }
-    }
-
     @GetMapping
     @Operation(summary = "List this collection's wishlist items")
     public ResponseEntity<List<WishlistItemResponse>> list(@PathVariable Long collectionId) {
-        assertCollectionExists(collectionId);
+        collectionService.assertExists(collectionId);
         return ResponseEntity.ok(wishlistItemRepository.findByCollectionIdOrderByCreatedAtDesc(collectionId).stream()
                 .map(this::toResponse).toList());
     }
@@ -52,7 +46,7 @@ public class WishlistController {
     @Operation(summary = "Add a wishlist item to this collection")
     public ResponseEntity<WishlistItemResponse> create(
             @PathVariable Long collectionId, @Valid @RequestBody WishlistItemRequest req, Authentication auth) {
-        assertCollectionExists(collectionId);
+        collectionService.assertExists(collectionId);
         WishlistItem item = WishlistItem.builder()
                 .collectionId(collectionId)
                 .type(req.getType())

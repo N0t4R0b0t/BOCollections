@@ -158,10 +158,11 @@ public class ThriftSessionService {
         // never reachable by discardSession()'s cleanup (which only walks photos via sightings).
         if (!response.getItems().isEmpty()) {
             String photoKey = storePhoto(req.getImageBase64(), req.getImageMimeType());
+            List<WishlistItem> wishlistItems = loadWishlistItems(req.getCollectionIds());
             for (ThriftItem item : response.getItems()) {
                 recordSighting(sessionId, userId, item.getTitle(), item.getCategory(), item.getFormat(),
                         item.getArtistOrAuthor(), null, null, item.getOwnedStatus(), item.getItemId(),
-                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), req.getCollectionIds());
+                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), wishlistItems);
             }
         }
         return response;
@@ -198,10 +199,11 @@ public class ThriftSessionService {
             if (response.getItems().isEmpty()) continue;
 
             String photoKey = storePhoto(photo.getImageBase64(), photo.getImageMimeType());
+            List<WishlistItem> wishlistItems = loadWishlistItems(req.getCollectionIds());
             for (ThriftItem item : response.getItems()) {
                 Long sightingId = recordSighting(sessionId, userId, item.getTitle(), item.getCategory(), item.getFormat(),
                         item.getArtistOrAuthor(), null, null, item.getOwnedStatus(), item.getItemId(),
-                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), req.getCollectionIds());
+                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), wishlistItems);
                 touchedIds.add(sightingId);
             }
         }
@@ -219,7 +221,7 @@ public class ThriftSessionService {
 
         recordSighting(sessionId, userId, req.getTitle(), req.getCategory(), req.getFormat(),
                 null, req.getPublisher(), req.getReleaseYear(), result.ownedStatus(), result.itemId(),
-                req.getConfidence(), photoKey, ThriftSourceMode.HELD_ITEM, null, req.getCollectionIds());
+                req.getConfidence(), photoKey, ThriftSourceMode.HELD_ITEM, null, loadWishlistItems(req.getCollectionIds()));
 
         return ThriftClassifyResponse.builder().ownedStatus(result.ownedStatus()).itemId(result.itemId()).build();
     }
@@ -235,7 +237,7 @@ public class ThriftSessionService {
             String format, String artistOrAuthor, String publisher, Integer releaseYear,
             OwnedStatus ownedStatus, Long itemId, Confidence confidence,
             String photoStorageKey, ThriftSourceMode sourceMode, ThriftItem.BoundingBox bbox,
-            List<Long> collectionIds) {
+            List<WishlistItem> wishlistItems) {
 
         String normalized = thriftService.normalizeTitle(title);
         Optional<ThriftSighting> existing = sightingRepository.findBySessionIdAndNormalizedTitle(sessionId, normalized);
@@ -267,7 +269,7 @@ public class ThriftSessionService {
                 // Only for a sighting with no catalogue link — an OWNED/DIFFERENT_VERSION item's
                 // cover comes from the catalogue item itself (fetched client-side by itemId).
                 .coverUrl(itemId == null ? enrichment.coverUrl() : null)
-                .wishlistMatch(matchWishlist(title, artistOrAuthor, collectionIds))
+                .wishlistMatch(matchWishlist(title, artistOrAuthor, wishlistItems))
                 .build();
         if (tryInsert(sighting)) {
             if (photoStorageKey != null) {
@@ -382,13 +384,14 @@ public class ThriftSessionService {
      * knowledge — a wishlist entry has to actually share text with the title/credit to match; it
      * won't infer that "Fast X" belongs to a "Fast and Furious" franchise entry. Returns the first
      * matching entry's own value (shown to the user as why it matched), or null. */
-    private String matchWishlist(String title, String artistOrAuthor, List<Long> collectionIds) {
-        // Empty collectionIds means "every collection this scan could touch" (same convention as
-        // ItemRepository.findOwnedByNormalizedTitle) — findByCollectionIdIn(empty) would otherwise
-        // match nothing at all.
-        List<WishlistItem> items = collectionIds == null || collectionIds.isEmpty()
-                ? wishlistItemRepository.findAll()
-                : wishlistItemRepository.findByCollectionIdIn(collectionIds);
+    /** Fetched once per photo/scan (never per detected item — a shelf photo can have dozens) and
+     * threaded through recordSighting's per-item calls as an already-loaded list, so a densely
+     * packed shelf photo doesn't turn into one wishlist query per item. */
+    private List<WishlistItem> loadWishlistItems(List<Long> collectionIds) {
+        return wishlistItemRepository.findMatchable(collectionIds != null ? collectionIds : List.of());
+    }
+
+    private String matchWishlist(String title, String artistOrAuthor, List<WishlistItem> items) {
         if (items.isEmpty()) return null;
         String lowerTitle = title != null ? title.toLowerCase() : "";
         String lowerArtist = artistOrAuthor != null ? artistOrAuthor.toLowerCase() : "";
@@ -592,10 +595,11 @@ public class ThriftSessionService {
         Set<Long> touchedIds = new LinkedHashSet<>();
         if (!response.getItems().isEmpty()) {
             String photoKey = storePhoto(imageBase64, "image/jpeg");
+            List<WishlistItem> wishlistItems = loadWishlistItems(collectionIds);
             for (ThriftItem item : response.getItems()) {
                 Long sightingId = recordSighting(sessionId, userId, item.getTitle(), item.getCategory(), item.getFormat(),
                         item.getArtistOrAuthor(), null, null, item.getOwnedStatus(), item.getItemId(),
-                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), collectionIds);
+                        item.getConfidence(), photoKey, ThriftSourceMode.SHELF, item.getBbox(), wishlistItems);
                 touchedIds.add(sightingId);
             }
         }
