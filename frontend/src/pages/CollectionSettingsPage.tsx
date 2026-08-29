@@ -15,7 +15,20 @@ const WISHLIST_TYPE_LABELS: Record<WishlistItemType, string> = {
   FRANCHISE: 'Franchise',
 };
 
+// This route is a single `:id` param — navigating from one collection's settings to another's
+// re-renders the SAME mounted component (React Router doesn't remount just because a param
+// changed), so without a per-id `key` here, all the useState below would keep the previous
+// collection's already-loaded data on screen (no loading indicator) until the new fetch resolves,
+// and a slower response for the OLD id landing after a faster one for the NEW id would silently
+// overwrite it. `key={id}` forces a full remount on every id change instead, which resets every
+// piece of state back to its initial value for free — no manual reset-in-effect needed (and
+// avoids the react-hooks/set-state-in-effect footgun that approach runs into).
 export function CollectionSettingsPage() {
+  const { id } = useParams<{ id: string }>();
+  return <CollectionSettingsPageInner key={id} />;
+}
+
+function CollectionSettingsPageInner() {
   const { id } = useParams<{ id: string }>();
   const collectionId = Number(id);
   const navigate = useNavigate();
@@ -42,18 +55,27 @@ export function CollectionSettingsPage() {
   const [deletingWishlistId, setDeletingWishlistId] = useState<number | null>(null);
 
   useEffect(() => {
+    // The outer key={id} wrapper already guarantees a fresh mount (and thus fresh state) per
+    // collection, so this cancelled flag is just the ordinary unmount-during-fetch guard (e.g.
+    // the user navigates away before the request resolves) — matches CollectionDetailPage's own
+    // cancelled-flag pattern.
+    let cancelled = false;
+
     apiClient.getCollection(collectionId)
       .then((res) => {
+        if (cancelled) return;
         setCollection(res.data);
         setName(res.data.name);
         setDescription(res.data.description ?? '');
         setCategory(res.data.primaryCategory ?? '');
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!cancelled) setLoading(false); });
     apiClient.getWishlist(collectionId)
-      .then((res) => setWishlist(res.data))
-      .catch((e) => setWishlistError(apiError(e, 'Failed to load wishlist')))
-      .finally(() => setWishlistLoading(false));
+      .then((res) => { if (!cancelled) setWishlist(res.data); })
+      .catch((e) => { if (!cancelled) setWishlistError(apiError(e, 'Failed to load wishlist')); })
+      .finally(() => { if (!cancelled) setWishlistLoading(false); });
+
+    return () => { cancelled = true; };
   }, [collectionId]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -87,13 +109,26 @@ export function CollectionSettingsPage() {
   };
 
   const handleAddWishlistItem = async () => {
+    // Re-entrancy guard — the input's onKeyDown fires this on every Enter, including key-repeat
+    // before the first request resolves and clears newWishlistValue, which would otherwise fire
+    // two identical POSTs and create a duplicate entry.
+    if (wishlistSaving) return;
     const value = newWishlistValue.trim();
     if (!value) return;
     setWishlistSaving(true);
     setWishlistError(null);
     try {
       const res = await apiClient.addWishlistItem(collectionId, newWishlistType, value);
-      setWishlist((prev) => [res.data, ...(prev ?? [])]);
+      // Prepended only when the list is known-good (a prior failed load left wishlist === null) —
+      // otherwise this would silently present one new item as the collection's ENTIRE wishlist,
+      // hiding whatever the failed GET never actually fetched. Re-fetching instead recovers the
+      // real full list in that case.
+      if (wishlist !== null) {
+        setWishlist((prev) => [res.data, ...(prev ?? [])]);
+      } else {
+        const refreshed = await apiClient.getWishlist(collectionId);
+        setWishlist(refreshed.data);
+      }
       setNewWishlistValue('');
     } catch (e) {
       setWishlistError(apiError(e, 'Failed to add wishlist item'));
