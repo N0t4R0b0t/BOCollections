@@ -181,7 +181,9 @@ public class ThriftService {
             String raw = visualScanService.callVisionModel(
                     THRIFT_PROMPT, List.of(new Media(mime, new ByteArrayResource(imageBytes))), VisionTask.SHELF);
 
-            return dropBlankRegionItems(parseRawItems(raw), imageBytes);
+            List<RawItem> parsed = parseRawItems(raw);
+            log.debug("identifyItems: raw response length={}, parsed {} items", raw.length(), parsed.size());
+            return dropBlankRegionItems(parsed, imageBytes);
 
         } catch (Exception e) {
             log.warn("Thrift vision scan failed: {}", e.getMessage());
@@ -204,7 +206,10 @@ public class ThriftService {
         if (items.isEmpty()) return items;
         try {
             java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imageBytes));
-            if (img == null) return items;
+            if (img == null) {
+                log.debug("dropBlankRegionItems: ImageIO.read returned null, keeping all {} items unfiltered", items.size());
+                return items;
+            }
             List<RawItem> kept = new ArrayList<>();
             for (RawItem item : items) {
                 if (isBlankRegion(img, item.bbox())) {
@@ -213,8 +218,10 @@ public class ThriftService {
                 }
                 kept.add(item);
             }
+            log.debug("dropBlankRegionItems: {} raw -> {} kept", items.size(), kept.size());
             return kept;
         } catch (Exception e) {
+            log.debug("dropBlankRegionItems threw, keeping all {} items unfiltered: {}", items.size(), e.getMessage());
             return items; // best-effort sanity check — never fail the whole scan over it
         }
     }
