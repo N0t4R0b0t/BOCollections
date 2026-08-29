@@ -54,7 +54,7 @@ public class ScheduledCollectionExportTask {
         int failed = 0;
         for (Collection collection : collections) {
             try {
-                CollectionExport data = collectionExportService.exportJson(collection.getId(), collection.getUserId());
+                CollectionExport data = collectionExportService.exportJson(collection.getId());
                 Path file = dir.resolve(fileNameFor(collection));
                 if (!hasChanged(data, file)) {
                     unchanged++;

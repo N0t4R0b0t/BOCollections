@@ -110,8 +110,8 @@ public class CollectionExportService {
             .build();
 
     @Transactional(readOnly = true)
-    public byte[] exportExcel(Long collectionId, Long userId) {
-        Collection collection = findOwnedOrThrow(collectionId, userId);
+    public byte[] exportExcel(Long collectionId) {
+        Collection collection = findOrThrow(collectionId);
         List<CollectionEntry> entries = entryRepository.findByCollectionId(collectionId);
         Map<Long, Item> itemsById = loadItems(entries);
         List<Item> items = entries.stream()
@@ -371,8 +371,8 @@ public class CollectionExportService {
     }
 
     @Transactional(readOnly = true)
-    public CollectionExport exportJson(Long collectionId, Long userId) {
-        Collection collection = findOwnedOrThrow(collectionId, userId);
+    public CollectionExport exportJson(Long collectionId) {
+        Collection collection = findOrThrow(collectionId);
         List<CollectionEntry> entries = entryRepository.findByCollectionId(collectionId);
         Map<Long, Item> itemsById = loadItems(entries);
 
@@ -446,7 +446,7 @@ public class CollectionExportService {
      * existing one. Best-effort per entry: one bad row is skipped rather than aborting the rest. */
     @Transactional
     public int importJson(Long collectionId, Long userId, CollectionExport data) {
-        findOwnedOrThrow(collectionId, userId);
+        findOrThrow(collectionId);
         if (data.getEntries() == null) return 0;
 
         int imported = 0;
@@ -521,8 +521,8 @@ public class CollectionExportService {
         return itemRepository.findAllById(ids).stream().collect(Collectors.toMap(Item::getId, Function.identity()));
     }
 
-    private Collection findOwnedOrThrow(Long collectionId, Long userId) {
-        return collectionRepository.findByIdAndUserId(collectionId, userId)
+    private Collection findOrThrow(Long collectionId) {
+        return collectionRepository.findById(collectionId)
                 .orElseThrow(() -> new NotFoundException("Collection not found: " + collectionId));
     }
 

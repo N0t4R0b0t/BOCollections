@@ -24,6 +24,13 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Collections are shared household-wide — every authenticated user sees and can edit every
+ * collection (this app is built for a small trusted family install, not multi-tenant isolation).
+ * {@code userId} is still recorded on both Collection and CollectionEntry, but purely as "who
+ * created this," never as an access-control filter. Items were already shared catalogue data
+ * before this — see {@code delete}'s doc comment — so this makes collections consistent with that.
+ */
 @Service
 @RequiredArgsConstructor
 public class CollectionService {
@@ -34,8 +41,8 @@ public class CollectionService {
     private final ItemService itemService;
 
     @Transactional(readOnly = true)
-    public List<CollectionResponse> getCollections(Long userId) {
-        List<Collection> collections = collectionRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    public List<CollectionResponse> getCollections() {
+        List<Collection> collections = collectionRepository.findAllByOrderByCreatedAtDesc();
         if (collections.isEmpty()) return List.of();
 
         // Batch-load all counts in a single GROUP BY query instead of one COUNT per collection.
@@ -51,8 +58,8 @@ public class CollectionService {
     }
 
     @Transactional(readOnly = true)
-    public CollectionResponse getCollection(Long id, Long userId) {
-        Collection c = findOrThrow(id, userId);
+    public CollectionResponse getCollection(Long id) {
+        Collection c = findOrThrow(id);
         return toResponse(c, entryRepository.countByCollectionId(id));
     }
 
@@ -69,8 +76,8 @@ public class CollectionService {
     }
 
     @Transactional
-    public CollectionResponse update(Long id, CollectionRequest req, Long userId) {
-        Collection c = findOrThrow(id, userId);
+    public CollectionResponse update(Long id, CollectionRequest req) {
+        Collection c = findOrThrow(id);
         c.setName(req.getName());
         c.setDescription(req.getDescription());
         c.setPrimaryCategory(req.getPrimaryCategory());
@@ -86,8 +93,8 @@ public class CollectionService {
      * *other* collection entry anywhere still references it.
      */
     @Transactional
-    public void delete(Long id, Long userId) {
-        Collection c = findOrThrow(id, userId);
+    public void delete(Long id) {
+        Collection c = findOrThrow(id);
         List<Long> itemIds = entryRepository.findItemIdsByCollectionId(id);
         collectionRepository.delete(c);
         collectionRepository.flush(); // force the DB-level ON DELETE CASCADE before the orphan check below
@@ -99,8 +106,8 @@ public class CollectionService {
     }
 
     @Transactional(readOnly = true)
-    public Page<CollectionEntryResponse> getEntries(Long collectionId, Long userId, String q, Pageable pageable) {
-        if (!collectionRepository.existsByIdAndUserId(collectionId, userId)) {
+    public Page<CollectionEntryResponse> getEntries(Long collectionId, String q, Pageable pageable) {
+        if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
         Page<CollectionEntry> page = entryRepository.searchByCollectionId(collectionId, q == null ? "" : q, pageable);
@@ -120,8 +127,8 @@ public class CollectionService {
      * so re-approving it doesn't just hit addEntry's duplicate-guard 409.
      */
     @Transactional(readOnly = true)
-    public Optional<CollectionEntryResponse> findEntryForItem(Long collectionId, Long itemId, Long userId) {
-        if (!collectionRepository.existsByIdAndUserId(collectionId, userId)) {
+    public Optional<CollectionEntryResponse> findEntryForItem(Long collectionId, Long itemId) {
+        if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
         return entryRepository.findByCollectionIdAndItemId(collectionId, itemId)
@@ -130,7 +137,7 @@ public class CollectionService {
 
     @Transactional
     public CollectionEntryResponse addEntry(Long collectionId, CollectionEntryRequest req, Long userId) {
-        if (!collectionRepository.existsByIdAndUserId(collectionId, userId)) {
+        if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
         if (entryRepository.existsByCollectionIdAndItemId(collectionId, req.getItemId())) {
@@ -154,8 +161,8 @@ public class CollectionService {
     }
 
     @Transactional
-    public CollectionEntryResponse updateEntry(Long collectionId, Long entryId, CollectionEntryRequest req, Long userId) {
-        if (!collectionRepository.existsByIdAndUserId(collectionId, userId)) {
+    public CollectionEntryResponse updateEntry(Long collectionId, Long entryId, CollectionEntryRequest req) {
+        if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
         CollectionEntry entry = entryRepository.findById(entryId)
@@ -174,8 +181,8 @@ public class CollectionService {
     }
 
     @Transactional
-    public void removeEntry(Long collectionId, Long entryId, Long userId) {
-        if (!collectionRepository.existsByIdAndUserId(collectionId, userId)) {
+    public void removeEntry(Long collectionId, Long entryId) {
+        if (!collectionRepository.existsById(collectionId)) {
             throw new ForbiddenException("Collection not found");
         }
         CollectionEntry entry = entryRepository.findById(entryId)
@@ -184,8 +191,8 @@ public class CollectionService {
         entryRepository.delete(entry);
     }
 
-    private Collection findOrThrow(Long id, Long userId) {
-        return collectionRepository.findByIdAndUserId(id, userId)
+    private Collection findOrThrow(Long id) {
+        return collectionRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Collection not found: " + id));
     }
 

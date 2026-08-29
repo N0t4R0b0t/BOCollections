@@ -78,7 +78,9 @@ public class ScanSessionService {
 
     @Transactional
     public ScanSessionResponse createSession(ScanSessionRequest req, Long userId) {
-        Collection collection = collectionRepository.findByIdAndUserId(req.getCollectionId(), userId)
+        // Collections are shared household-wide (see CollectionService's class doc) — any
+        // authenticated user can start a scan session against any collection.
+        Collection collection = collectionRepository.findById(req.getCollectionId())
                 .orElseThrow(() -> new ForbiddenException("Collection not found"));
 
         ScanSession session = ScanSession.builder()
@@ -491,7 +493,7 @@ public class ScanSessionService {
         // via "add anyway" — in that case the entry already exists, so recover it instead of
         // calling addEntry (which would 409 on the very duplicate it's designed to prevent).
         Long finalItemId = itemId;
-        CollectionEntryResponse entry = collectionService.findEntryForItem(session.getCollectionId(), itemId, userId)
+        CollectionEntryResponse entry = collectionService.findEntryForItem(session.getCollectionId(), itemId)
                 .orElseGet(() -> {
                     CollectionEntryRequest entryReq = new CollectionEntryRequest();
                     entryReq.setItemId(finalItemId);

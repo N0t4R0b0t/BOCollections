@@ -25,7 +25,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/collections")
-@Tag(name = "Collections", description = "User collections and their entries. Each collection is private to its owner.")
+@Tag(name = "Collections", description = "Shared household collections and their entries — every authenticated user can see and edit every collection.")
 @RequiredArgsConstructor
 public class CollectionController {
 
@@ -37,15 +37,15 @@ public class CollectionController {
     }
 
     @GetMapping
-    @Operation(summary = "List all collections for the authenticated user")
-    public ResponseEntity<List<CollectionResponse>> list(Authentication auth) {
-        return ResponseEntity.ok(collectionService.getCollections(userId(auth)));
+    @Operation(summary = "List all collections", description = "Shared household-wide — not scoped to the authenticated user.")
+    public ResponseEntity<List<CollectionResponse>> list() {
+        return ResponseEntity.ok(collectionService.getCollections());
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a single collection")
-    public ResponseEntity<CollectionResponse> get(@PathVariable Long id, Authentication auth) {
-        return ResponseEntity.ok(collectionService.getCollection(id, userId(auth)));
+    public ResponseEntity<CollectionResponse> get(@PathVariable Long id) {
+        return ResponseEntity.ok(collectionService.getCollection(id));
     }
 
     @PostMapping
@@ -57,14 +57,14 @@ public class CollectionController {
     @PutMapping("/{id}")
     @Operation(summary = "Update a collection")
     public ResponseEntity<CollectionResponse> update(
-            @PathVariable Long id, @Valid @RequestBody CollectionRequest req, Authentication auth) {
-        return ResponseEntity.ok(collectionService.update(id, req, userId(auth)));
+            @PathVariable Long id, @Valid @RequestBody CollectionRequest req) {
+        return ResponseEntity.ok(collectionService.update(id, req));
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete a collection")
-    public ResponseEntity<Void> delete(@PathVariable Long id, Authentication auth) {
-        collectionService.delete(id, userId(auth));
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        collectionService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
@@ -77,9 +77,8 @@ public class CollectionController {
     public ResponseEntity<Page<CollectionEntryResponse>> entries(
             @PathVariable Long id,
             @RequestParam(defaultValue = "") String q,
-            Authentication auth,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(collectionService.getEntries(id, userId(auth), q, pageable));
+        return ResponseEntity.ok(collectionService.getEntries(id, q, pageable));
     }
 
     @PostMapping("/{id}/entries")
@@ -97,18 +96,16 @@ public class CollectionController {
     public ResponseEntity<CollectionEntryResponse> updateEntry(
             @PathVariable Long id,
             @PathVariable Long entryId,
-            @Valid @RequestBody CollectionEntryRequest req,
-            Authentication auth) {
-        return ResponseEntity.ok(collectionService.updateEntry(id, entryId, req, userId(auth)));
+            @Valid @RequestBody CollectionEntryRequest req) {
+        return ResponseEntity.ok(collectionService.updateEntry(id, entryId, req));
     }
 
     @DeleteMapping("/{id}/entries/{entryId}")
     @Operation(summary = "Remove an item from a collection")
     public ResponseEntity<Void> removeEntry(
             @PathVariable Long id,
-            @PathVariable Long entryId,
-            Authentication auth) {
-        collectionService.removeEntry(id, entryId, userId(auth));
+            @PathVariable Long entryId) {
+        collectionService.removeEntry(id, entryId);
         return ResponseEntity.noContent().build();
     }
 
@@ -117,9 +114,9 @@ public class CollectionController {
     @GetMapping("/{id}/export/excel")
     @Operation(summary = "Export a collection as an Excel spreadsheet",
                description = "One row per entry — title, format, condition, location, etc. Read-only; there is no import path back from this file (see the JSON export/import for full-fidelity backup/restore/transfer).")
-    public ResponseEntity<byte[]> exportExcel(@PathVariable Long id, Authentication auth) {
-        byte[] bytes = collectionExportService.exportExcel(id, userId(auth));
-        String filename = attachmentFilename(id, auth, "xlsx");
+    public ResponseEntity<byte[]> exportExcel(@PathVariable Long id) {
+        byte[] bytes = collectionExportService.exportExcel(id);
+        String filename = attachmentFilename(id, "xlsx");
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
@@ -129,9 +126,9 @@ public class CollectionController {
     @GetMapping("/{id}/export/json")
     @Operation(summary = "Export a collection as a self-contained JSON file",
                description = "Every item field plus its full photo gallery, photos embedded as base64 (not storage-key references) — the file survives being moved to a different BOCollections instance and re-imported via POST /{id}/import/json.")
-    public ResponseEntity<CollectionExport> exportJson(@PathVariable Long id, Authentication auth) {
-        CollectionExport data = collectionExportService.exportJson(id, userId(auth));
-        String filename = attachmentFilename(id, auth, "json");
+    public ResponseEntity<CollectionExport> exportJson(@PathVariable Long id) {
+        CollectionExport data = collectionExportService.exportJson(id);
+        String filename = attachmentFilename(id, "json");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
                 .body(data);
@@ -146,8 +143,8 @@ public class CollectionController {
         return ResponseEntity.ok(Map.of("imported", imported));
     }
 
-    private String attachmentFilename(Long collectionId, Authentication auth, String extension) {
-        String name = collectionService.getCollection(collectionId, userId(auth)).getName();
+    private String attachmentFilename(Long collectionId, String extension) {
+        String name = collectionService.getCollection(collectionId).getName();
         String slug = (name == null || name.isBlank() ? "collection" : name)
                 .replaceAll("[^a-zA-Z0-9-]+", "-").replaceAll("^-+|-+$", "").toLowerCase();
         return (slug.isBlank() ? "collection" : slug) + "-" + LocalDate.now() + "." + extension;

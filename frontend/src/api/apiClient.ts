@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { isNativePlatform } from '../utils/platform';
 import { getServerUrl } from '../utils/serverUrl';
-import type { AuthResponse, Collection, CollectionEntry, CollectionExport, Item, ItemFacets, ItemFilters, MediaCategory, Page } from '../types';
+import type { AuthResponse, AppSettings, Collection, CollectionEntry, CollectionExport, Item, ItemFacets, ItemFilters, MediaCategory, Page, UserSummary } from '../types';
 import type { LookupResult, ScanVerifyResponse, ExtractResponse } from '../types/scan';
 import type { ThriftScanResponse } from '../types/thrift';
 import type { ScanSession, ScanDraft, ScanDraftInput, ScanDraftPhotoInput, SessionStatus } from '../types/scanSession';
@@ -127,6 +127,12 @@ export const apiClient = {
     http.get<string>('/settings/logs/tail', { params: { lines }, responseType: 'text' }),
   downloadLogs: () =>
     http.get<Blob>('/settings/logs/download', { responseType: 'blob' }),
+  getAppSettings: () => http.get<AppSettings>('/settings/app'),
+  updateAppSettings: (registrationEnabled: boolean) =>
+    http.patch<AppSettings>('/settings/app', { registrationEnabled }),
+  getUsers: () => http.get<UserSummary[]>('/settings/users'),
+  updateUserStatus: (userId: number, status: 'ACTIVE' | 'DISABLED') =>
+    http.patch<UserSummary>(`/settings/users/${userId}`, { status }),
 
   // Items
   searchItems: (q: string, page = 0, size = 20, filters?: ItemFilters) =>

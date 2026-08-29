@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { RefreshCw, Download, Trash2, Sun, Moon, Monitor } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { RefreshCw, Download, Trash2, Sun, Moon, Monitor, UserPlus, UserX, UserCheck } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
 import { AppLayout } from '../components/layout/AppLayout';
 import { Spinner } from '../components/ui/Spinner';
 import { apiError } from '../utils/apiError';
 import { downloadBlob } from '../utils/downloadBlob';
 import { useThemeStore, type Theme } from '../store/themeStore';
+import { useAuthStore } from '../store/authStore';
+import type { UserSummary } from '../types';
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -15,6 +17,7 @@ const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
 
 export function SettingsPage() {
   const { theme, setTheme } = useThemeStore();
+  const { user } = useAuthStore();
   const [clearing, setClearing] = useState(false);
   const [clearResult, setClearResult] = useState<string | null>(null);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -22,6 +25,54 @@ export function SettingsPage() {
   const [logs, setLogs] = useState<string | null>(null);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState<string | null>(null);
+
+  const [registrationEnabled, setRegistrationEnabled] = useState<boolean | null>(null);
+  const [registrationSaving, setRegistrationSaving] = useState(false);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
+
+  const [users, setUsers] = useState<UserSummary[] | null>(null);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [statusChangingId, setStatusChangingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    apiClient.getAppSettings()
+      .then((res) => setRegistrationEnabled(res.data.registrationEnabled))
+      .catch(() => {});
+    apiClient.getUsers()
+      .then((res) => setUsers(res.data))
+      .catch((e) => setUsersError(apiError(e, 'Failed to load users')))
+      .finally(() => setUsersLoading(false));
+  }, []);
+
+  const handleToggleRegistration = async () => {
+    if (registrationEnabled === null) return;
+    const next = !registrationEnabled;
+    setRegistrationSaving(true);
+    setRegistrationError(null);
+    try {
+      const res = await apiClient.updateAppSettings(next);
+      setRegistrationEnabled(res.data.registrationEnabled);
+    } catch (e) {
+      setRegistrationError(apiError(e, 'Failed to update registration setting'));
+    } finally {
+      setRegistrationSaving(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (target: UserSummary) => {
+    const nextStatus = target.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
+    setStatusChangingId(target.id);
+    setUsersError(null);
+    try {
+      const res = await apiClient.updateUserStatus(target.id, nextStatus);
+      setUsers((prev) => prev?.map((u) => (u.id === target.id ? res.data : u)) ?? null);
+    } catch (e) {
+      setUsersError(apiError(e, 'Failed to update user'));
+    } finally {
+      setStatusChangingId(null);
+    }
+  };
 
   const handleClearCache = async () => {
     if (!confirm('Clear the scanner cache? Every cached barcode lookup will be re-fetched on next scan.')) return;
@@ -86,6 +137,84 @@ export function SettingsPage() {
               </button>
             ))}
           </div>
+        </section>
+
+        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-1">Registration</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            Whether new accounts can be created from the login/register screen. Turn this off once
+            everyone in the household has an account, so a stranger who finds the server can't
+            just sign themselves up.
+          </p>
+          {registrationEnabled === null ? (
+            <Spinner size="sm" />
+          ) : (
+            <button
+              onClick={handleToggleRegistration}
+              disabled={registrationSaving}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
+                registrationEnabled
+                  ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100'
+                  : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100'
+              }`}
+            >
+              {registrationSaving ? <Spinner size="sm" /> : <UserPlus size={16} />}
+              {registrationEnabled ? 'Disable new registrations' : 'Enable new registrations'}
+            </button>
+          )}
+          {registrationError && <p className="text-sm text-red-600 dark:text-red-400 mt-3">{registrationError}</p>}
+        </section>
+
+        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-1">Users</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            Everyone here shares the same collections. Disabling a user blocks them from logging
+            back in (their next token refresh is rejected) without deleting anything they've added.
+          </p>
+          {usersLoading ? (
+            <Spinner size="sm" />
+          ) : users && users.length > 0 ? (
+            <div className="space-y-2">
+              {users.map((u) => {
+                const isSelf = u.id === user?.userId;
+                const isDisabled = u.status !== 'ACTIVE';
+                return (
+                  <div
+                    key={u.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                        {u.displayName || u.email}
+                        {isSelf && <span className="text-gray-400 dark:text-gray-500 font-normal"> (you)</span>}
+                      </p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                        {u.email}{isDisabled ? ' · Disabled' : ''}
+                      </p>
+                    </div>
+                    {!isSelf && (
+                      <button
+                        onClick={() => handleToggleUserStatus(u)}
+                        disabled={statusChangingId === u.id}
+                        title={isDisabled ? 'Re-enable this user' : 'Disable this user'}
+                        className={`flex items-center gap-1.5 shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                          isDisabled
+                            ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100'
+                            : 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 hover:bg-red-100'
+                        }`}
+                      >
+                        {statusChangingId === u.id ? <Spinner size="sm" /> : isDisabled ? <UserCheck size={14} /> : <UserX size={14} />}
+                        {isDisabled ? 'Enable' : 'Disable'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-400 dark:text-gray-500">No users found.</p>
+          )}
+          {usersError && <p className="text-sm text-red-600 dark:text-red-400 mt-3">{usersError}</p>}
         </section>
 
         <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">

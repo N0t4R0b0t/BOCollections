@@ -38,7 +38,7 @@ export function CollectionsPage() {
     <AppLayout>
       <div className="p-4 sm:p-6 max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">My Collections</h1>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Collections</h1>
           <button
             onClick={() => setShowForm(true)}
             className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"

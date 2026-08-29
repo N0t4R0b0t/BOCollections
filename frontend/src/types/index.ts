@@ -178,3 +178,15 @@ export interface Page<T> {
   number: number;
   size: number;
 }
+
+export interface AppSettings {
+  registrationEnabled: boolean;
+}
+
+export interface UserSummary {
+  id: number;
+  email: string;
+  displayName?: string;
+  status: 'ACTIVE' | 'DISABLED';
+  createdAt: string;
+}
