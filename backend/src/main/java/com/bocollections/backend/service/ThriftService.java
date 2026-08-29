@@ -57,6 +57,12 @@ public class ThriftService {
               ]
             }
             Only include items you can actually read or clearly identify. Omit blurry or unreadable spines.
+            Do not invent, guess, or pad the list to fill the shelf's width — every item you report must
+            be a real object you can actually see in this specific photo. Blank wall, empty shelf space,
+            or the area beyond the last real item must never be reported as an item.
+            Each bounding box must tightly and accurately match that one item's own visible position and
+            size in this photo — measure it individually. Never reuse the same box, or a fixed-size guess,
+            for more than one item.
             """;
 
     public ThriftScanResponse scan(ThriftScanRequest req, Long userId) {
@@ -175,12 +181,72 @@ public class ThriftService {
             String raw = visualScanService.callVisionModel(
                     THRIFT_PROMPT, List.of(new Media(mime, new ByteArrayResource(imageBytes))), VisionTask.SHELF);
 
-            return parseRawItems(raw);
+            return dropBlankRegionItems(parseRawItems(raw), imageBytes);
 
         } catch (Exception e) {
             log.warn("Thrift vision scan failed: {}", e.getMessage());
             return List.of();
         }
+    }
+
+    /** Confirmed live against real shelf photos: past the last actual item on a shelf, the vision
+     * model routinely keeps inventing additional items (real-sounding titles, mechanically
+     * incrementing bbox positions) to pad out the row across the remaining blank wall/shelf space
+     * — a prompt instruction against this alone (see THRIFT_PROMPT) wasn't enough to stop it, so
+     * this is a deterministic backstop: any item whose bbox region is visually near-uniform (a
+     * blank wall or bare shelf has far lower pixel variance than an actual spine/cover, which
+     * always carries text, art, or at least an edge) almost certainly isn't a real object there,
+     * regardless of how plausible its title looks. Measured on a real photo: blank wall ~3-7
+     * grayscale stddev vs. ~48-57 for real items — 12 leaves a wide margin either side. */
+    private static final double BLANK_REGION_STDDEV_THRESHOLD = 12.0;
+
+    private List<RawItem> dropBlankRegionItems(List<RawItem> items, byte[] imageBytes) {
+        if (items.isEmpty()) return items;
+        try {
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imageBytes));
+            if (img == null) return items;
+            List<RawItem> kept = new ArrayList<>();
+            for (RawItem item : items) {
+                if (isBlankRegion(img, item.bbox())) {
+                    log.debug("Dropping '{}' — its bbox region looks visually blank, likely hallucinated", item.title());
+                    continue;
+                }
+                kept.add(item);
+            }
+            return kept;
+        } catch (Exception e) {
+            return items; // best-effort sanity check — never fail the whole scan over it
+        }
+    }
+
+    private boolean isBlankRegion(java.awt.image.BufferedImage img, BoundingBox bbox) {
+        int w = img.getWidth(), h = img.getHeight();
+        int left = (int) Math.round(bbox.getX() * w);
+        int top = (int) Math.round(bbox.getY() * h);
+        int right = Math.min(w, (int) Math.round((bbox.getX() + bbox.getW()) * w));
+        int bottom = Math.min(h, (int) Math.round((bbox.getY() + bbox.getH()) * h));
+        if (right <= left || bottom <= top) return false; // degenerate box — not this check's job
+
+        // Bounded sample grid rather than every pixel — irrelevant for a thin spine-sized box, but
+        // keeps this cheap if a bbox ever covers a large fraction of a large photo.
+        int stepX = Math.max(1, (right - left) / 60);
+        int stepY = Math.max(1, (bottom - top) / 60);
+
+        long sum = 0, sumSq = 0;
+        int n = 0;
+        for (int y = top; y < bottom; y += stepY) {
+            for (int x = left; x < right; x += stepX) {
+                int rgb = img.getRGB(x, y);
+                int gray = (((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF)) / 3;
+                sum += gray;
+                sumSq += (long) gray * gray;
+                n++;
+            }
+        }
+        if (n < 4) return false; // too few samples to judge confidently
+        double mean = (double) sum / n;
+        double variance = (double) sumSq / n - mean * mean;
+        return Math.sqrt(Math.max(0, variance)) < BLANK_REGION_STDDEV_THRESHOLD;
     }
 
     private double clamp01(double v) {
