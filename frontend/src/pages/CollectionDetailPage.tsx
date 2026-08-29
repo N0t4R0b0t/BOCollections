@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Plus, Search, Trash2, AlertTriangle, X, Download, Upload, ChevronDown } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Trash2, AlertTriangle, X, Download, Upload, ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
 import { useCollectionStore } from '../store/collectionStore';
 import { AppLayout } from '../components/layout/AppLayout';
@@ -147,10 +147,17 @@ export function CollectionDetailPage() {
           <Link to="/collections" className="text-gray-400 dark:text-gray-500 hover:text-gray-600">
             <ArrowLeft size={18} />
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
             {collection.primaryCategory && <CategoryBadge category={collection.primaryCategory} />}
-            <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">{collection.name}</h1>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 truncate">{collection.name}</h1>
           </div>
+          <Link
+            to={`/collections/${collectionId}/settings`}
+            className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 p-1 shrink-0"
+            title="Collection settings"
+          >
+            <SettingsIcon size={18} />
+          </Link>
         </div>
         {collection.description && (
           <p className="text-gray-500 dark:text-gray-400 text-sm ml-8 mb-4">{collection.description}</p>

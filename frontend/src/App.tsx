@@ -10,6 +10,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { CollectionsPage } from './pages/CollectionsPage';
 import { CollectionDetailPage } from './pages/CollectionDetailPage';
+import { CollectionSettingsPage } from './pages/CollectionSettingsPage';
 import { CataloguePage } from './pages/CataloguePage';
 import { ItemDetailPage } from './pages/ItemDetailPage';
 import { ItemFormPage } from './pages/ItemFormPage';
@@ -39,6 +40,7 @@ function App() {
 
         <Route path="/collections" element={<ProtectedRoute><CollectionsPage /></ProtectedRoute>} />
         <Route path="/collections/:id" element={<ProtectedRoute><CollectionDetailPage /></ProtectedRoute>} />
+        <Route path="/collections/:id/settings" element={<ProtectedRoute><CollectionSettingsPage /></ProtectedRoute>} />
 
         <Route path="/items" element={<ProtectedRoute><CataloguePage /></ProtectedRoute>} />
         <Route path="/items/new" element={<ProtectedRoute><ItemFormPage /></ProtectedRoute>} />

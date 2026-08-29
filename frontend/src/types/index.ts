@@ -195,6 +195,7 @@ export type WishlistItemType = 'TITLE' | 'PERSON' | 'FRANCHISE';
 
 export interface WishlistItem {
   id: number;
+  collectionId: number;
   type: WishlistItemType;
   value: string;
   notes?: string;

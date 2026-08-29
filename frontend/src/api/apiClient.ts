@@ -126,11 +126,13 @@ export const apiClient = {
   updateUserStatus: (userId: number, status: 'ACTIVE' | 'DISABLED') =>
     http.patch<UserSummary>(`/settings/users/${userId}`, { status }),
 
-  // Wishlist — shared household list, matched against thrifting shelf-mode results.
-  getWishlist: () => http.get<WishlistItem[]>('/wishlist'),
-  addWishlistItem: (type: WishlistItemType, value: string, notes?: string) =>
-    http.post<WishlistItem>('/wishlist', { type, value, notes }),
-  deleteWishlistItem: (id: number) => http.delete<void>(`/wishlist/${id}`),
+  // Wishlist — scoped per collection (managed from that collection's settings page), matched
+  // against thrifting shelf-mode results whenever a scan is cross-referencing this collection.
+  getWishlist: (collectionId: number) => http.get<WishlistItem[]>(`/collections/${collectionId}/wishlist`),
+  addWishlistItem: (collectionId: number, type: WishlistItemType, value: string, notes?: string) =>
+    http.post<WishlistItem>(`/collections/${collectionId}/wishlist`, { type, value, notes }),
+  deleteWishlistItem: (collectionId: number, id: number) =>
+    http.delete<void>(`/collections/${collectionId}/wishlist/${id}`),
 
   // Items
   searchItems: (q: string, page = 0, size = 20, filters?: ItemFilters) =>

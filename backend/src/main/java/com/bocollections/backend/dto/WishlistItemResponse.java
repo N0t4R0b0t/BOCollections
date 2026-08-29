@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 @Builder
 public class WishlistItemResponse {
     private Long id;
+    private Long collectionId;
     private WishlistItemType type;
     private String value;
     private String notes;
