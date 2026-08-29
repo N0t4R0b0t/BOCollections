@@ -8,8 +8,10 @@ import com.bocollections.backend.entity.MediaCategory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import net.sourceforge.tess4j.ITessAPI;
 import net.sourceforge.tess4j.ITesseract;
 import net.sourceforge.tess4j.Tesseract;
+import net.sourceforge.tess4j.Word;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,7 +21,10 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Shelf-mode item detection via OCR + CV spine segmentation, replacing a whole-image vision-LLM
@@ -43,14 +48,16 @@ import java.util.List;
  * detect which orientation a given photo is (an unreliable classification problem in its own
  * right), this runs the same band→boundary logic a second time on a transposed copy of the image
  * and merges both passes — a mis-oriented pass mostly self-filters anyway, since a crop that
- * doesn't actually land on a real item rarely produces readable OCR text.
+ * doesn't actually land on a real item rarely produces confidently-read OCR text.
  * <p>
- * Each candidate slice is OCR'd at 0°/+90°/-90° (spine text is usually vertical but not always in
- * the same direction), upscaled first if the crop is small (a lower-resolution source photo can
- * produce a spine crop too small for Tesseract to read at all). Candidates with no meaningful text
- * are dropped, and every survivor's raw OCR text (not the image) goes to a single batched,
- * text-only AI call that structures it into title/category/format — confined to interpreting text
- * that's definitely really there, never inventing a new one.
+ * The title is the OCR text itself (Tesseract's own per-word confidence score gates what counts
+ * as "real," not an AI judgment call) — confirmed live that trusting an AI model to "clean up" or
+ * validate OCR text was the actual source of bad results: a weak local model would either echo
+ * raw garbled text through as if it were cleaned, or invent a plausible-looking title with no
+ * real basis. The text-only AI call downstream is now pure best-effort enrichment (category/
+ * format/artist), applied on top of an already-final title — if it fails, times out, or a
+ * particular entry doesn't come back in its response, the item still exists with its OCR title,
+ * just without the extra metadata. AI can no longer make an otherwise-good detection disappear.
  */
 @Service
 @Slf4j
@@ -133,13 +140,14 @@ public class ShelfOcrService {
             }
 
             candidates = dedupeOverlapping(candidates);
-            log.debug("Shelf OCR: {} candidates after dedup", candidates.size());
-            if (candidates.isEmpty()) {
-                log.debug("Shelf OCR: no candidate items segmented from this photo");
-                return List.of();
-            }
-            log.debug("Shelf OCR: {} candidates with readable text", candidates.size());
-            return interpretCandidates(candidates, img.getWidth(), img.getHeight());
+            log.debug("Shelf OCR: {} confidently-read candidates after dedup", candidates.size());
+            if (candidates.isEmpty()) return List.of();
+
+            List<RawItem> items = candidates.stream()
+                    .map(c -> toBaseRawItem(c, img.getWidth(), img.getHeight()))
+                    .collect(Collectors.toCollection(ArrayList::new));
+            enrichWithAi(items, candidates);
+            return items;
         } catch (Exception e) {
             log.warn("Shelf OCR pipeline failed: {}", e.getMessage(), e);
             return List.of();
@@ -207,21 +215,17 @@ public class ShelfOcrService {
         for (int i = 0; i < boundaries.size() - 1; i++) {
             int left = boundaries.get(i), right = boundaries.get(i + 1);
             if (right - left < minCandidate) continue;
-            String text = ocrCandidate(img, ocr, left, top, right, bottom);
-            if (!looksLikeRealText(text)) continue;
-            out.add(new Candidate(left, top, right, bottom, text));
+            OcrResult result = ocrCandidate(img, ocr, left, top, right, bottom);
+            if (result.text().length() < MIN_OCR_TEXT_LENGTH || !looksLikeRealText(result.text())) continue;
+            out.add(new Candidate(left, top, right, bottom, result.text(), result.confidence()));
         }
         return out;
     }
 
-    /** Confirmed live: Tesseract routinely "reads" DVD-case artwork/textures as short runs of
-     * symbol/punctuation noise (e.g. "| / : | / Hl / \] / i") rather than failing outright — a
-     * bare length check (the original MIN_OCR_TEXT_LENGTH) let all of that through, and feeding
-     * ~180 mostly-garbage entries to the AI interpretation call in one batch made it return next
-     * to nothing (a 246-char response for a 14.6k-char prompt). Real OCR text is dominated by
-     * letters in reasonably long unbroken runs; garbage is dominated by symbols in short runs. */
+    /** A last, cheap sanity check on top of Tesseract's own per-word confidence gate — real text
+     * is dominated by letters in reasonably long unbroken runs; the rare confident-but-nonsense
+     * read is usually still symbol-heavy. */
     private boolean looksLikeRealText(String text) {
-        if (text.length() < MIN_OCR_TEXT_LENGTH) return false;
         int letters = 0, longestRun = 0, currentRun = 0;
         for (char c : text.toCharArray()) {
             if (Character.isLetter(c)) {
@@ -266,11 +270,9 @@ public class ShelfOcrService {
 
     // Confirmed live against a real high-res photo: 1.5 was too conservative and merged runs of
     // 3-5 real adjacent items (each ~80-100px) into single ~300-400px candidates, producing
-    // garbled multi-item OCR text the AI interpretation step correctly (per its instructions)
-    // then discarded — that's the real reason recall was low, not the interpretation step being
-    // too strict. 0.75 recovers individual items cleanly on that photo (consistently ~80-100px
-    // widths) while still producing sensible, non-noisy widths on a second, very different real
-    // photo (a lower-resolution standing shelf).
+    // garbled multi-item OCR text. 0.75 recovers individual items cleanly on that photo
+    // (consistently ~80-100px widths) while still producing sensible, non-noisy widths on a
+    // second, very different real photo (a lower-resolution standing shelf).
     private static final double COLUMN_GRADIENT_MULTIPLIER = 0.75;
 
     private double adaptiveThreshold(double[] gradient) {
@@ -334,15 +336,15 @@ public class ShelfOcrService {
     }
 
     /** The row-pass and the transposed (column) pass can occasionally both land a real detection
-     * on the same physical item — keep the one with more OCR text (a cheap proxy for which read
-     * it better) whenever two candidates' boxes overlap substantially. */
+     * on the same physical item — keep the one Tesseract was more confident about whenever two
+     * candidates' boxes overlap substantially. */
     private List<Candidate> dedupeOverlapping(List<Candidate> candidates) {
         List<Candidate> kept = new ArrayList<>();
         for (Candidate c : candidates) {
             Candidate overlapping = kept.stream().filter(k -> overlapsSignificantly(k, c)).findFirst().orElse(null);
             if (overlapping == null) {
                 kept.add(c);
-            } else if (c.text().length() > overlapping.text().length()) {
+            } else if (c.confidence() > overlapping.confidence()) {
                 kept.remove(overlapping);
                 kept.add(c);
             }
@@ -365,30 +367,49 @@ public class ShelfOcrService {
 
     // Confirmed live: this app's shelf photos can be as low as 576x1024 (a browser video-feed
     // capture, not a phone's native camera resolution), which makes an individual spine crop only
-    // ~15-20px wide — Tesseract reads nothing at that size. Upscaling a real crop 5x (LANCZOS)
-    // before OCR took it from empty output to correctly reading "FRINGE" off a real spine.
+    // ~15-20px wide — Tesseract reads nothing at that size. Upscaling a real crop 5x (LANCZOS-ish
+    // bilinear) before OCR took it from empty output to correctly reading "FRINGE" off a real spine.
     private static final int OCR_MIN_DIMENSION = 120;
     private static final int OCR_MAX_UPSCALE = 8;
 
+    // Tesseract's own per-word confidence (0-100) — the real fix for trusting OCR output instead
+    // of an AI model's unreliable judgment of what's "readable." Confirmed live: an AI asked to
+    // recognize and omit garbled text sometimes just doesn't (passes garbage through, or
+    // fabricates a plausible-looking title); Tesseract's own score doesn't have that failure mode.
+    private static final float MIN_WORD_CONFIDENCE = 60f;
+
     /** Tries the (upscaled) crop as-is and rotated ±90° (spine text is usually vertical, but not
-     * always in the same direction) and keeps whichever run reads the most text — a cheap proxy
-     * for confidence without needing Tesseract's more involved word-level confidence API. */
-    private String ocrCandidate(BufferedImage img, ITesseract ocr, int left, int top, int right, int bottom) {
+     * always in the same direction), keeping only individual words at or above
+     * MIN_WORD_CONFIDENCE from each attempt, and returns whichever orientation's surviving words
+     * average the highest confidence. */
+    private OcrResult ocrCandidate(BufferedImage img, ITesseract ocr, int left, int top, int right, int bottom) {
         BufferedImage crop = upscaleForOcr(img.getSubimage(left, top, right - left, bottom - top));
-        String best = "";
+        OcrResult best = OcrResult.EMPTY;
         for (int angle : new int[]{0, 90, -90}) {
             try {
                 BufferedImage oriented = angle == 0 ? crop : rotate(crop, angle);
-                String text = ocr.doOCR(oriented);
-                if (text != null) {
-                    String stripped = text.strip();
-                    if (stripped.length() > best.length()) best = stripped;
-                }
+                List<Word> words = ocr.getWords(oriented, ITessAPI.TessPageIteratorLevel.RIL_WORD);
+                OcrResult result = confidentText(words);
+                if (result.confidence() > best.confidence()) best = result;
             } catch (Exception e) {
                 log.debug("OCR failed for [{},{},{},{}] at {}deg: {}", left, top, right, bottom, angle, e.getMessage());
             }
         }
         return best;
+    }
+
+    private OcrResult confidentText(List<Word> words) {
+        List<Word> confident = words.stream()
+                .filter(w -> w.getText() != null && !w.getText().isBlank() && w.getConfidence() >= MIN_WORD_CONFIDENCE)
+                .toList();
+        if (confident.isEmpty()) return OcrResult.EMPTY;
+        String text = confident.stream().map(w -> w.getText().trim()).collect(Collectors.joining(" "));
+        double avgConfidence = confident.stream().mapToDouble(Word::getConfidence).average().orElse(0);
+        return new OcrResult(text.replaceAll("\\s+", " ").trim(), avgConfidence);
+    }
+
+    private record OcrResult(String text, double confidence) {
+        static final OcrResult EMPTY = new OcrResult("", 0);
     }
 
     private BufferedImage upscaleForOcr(BufferedImage crop) {
@@ -428,30 +449,46 @@ public class ShelfOcrService {
         return rotated;
     }
 
-    // --- AI interpretation (text-only, one batched call per photo) ---
+    // --- Base item (pure OCR — title and confidence never depend on AI) ---
+
+    private RawItem toBaseRawItem(Candidate c, int imgWidth, int imgHeight) {
+        BoundingBox bbox = BoundingBox.builder()
+                .x((double) c.left() / imgWidth)
+                .y((double) c.top() / imgHeight)
+                .w((double) (c.right() - c.left()) / imgWidth)
+                .h((double) (c.bottom() - c.top()) / imgHeight)
+                .build();
+        return new RawItem(c.text(), null, null, null, bbox, confidenceFromScore(c.confidence()));
+    }
+
+    private Confidence confidenceFromScore(double score) {
+        if (score >= 85) return Confidence.HIGH;
+        if (score >= MIN_WORD_CONFIDENCE) return Confidence.MEDIUM;
+        return Confidence.LOW;
+    }
+
+    // --- AI enrichment (text-only, best-effort, category/format/artist only — never the title) ---
 
     private static final String INTERPRET_PROMPT_HEADER = """
             You are helping catalogue physical media (DVDs, Blu-rays, CDs, books, games, etc.)
-            from a thrift-store shelf. Below is a numbered list of raw OCR text extracted from
-            individual item spines in a real photo — OCR is often noisy (misread characters,
-            stray whitespace, partial words, wrong line order).
+            from a thrift-store shelf. Below is a numbered list of titles already read directly
+            off individual item spines via OCR — these are final, real titles; do not rewrite,
+            correct, or "clean up" them in any way.
 
-            For each numbered entry, interpret it into real item details USING ONLY the text
-            given for that entry. Never invent an item for a number that isn't listed below, and
-            never invent a detail that text doesn't support — leave a field null rather than guess.
-            If an entry's text is too garbled or short to identify anything real, omit it from
-            your response entirely rather than guessing.
+            For each numbered entry, infer ONLY category/format/artist-or-author from the title
+            text given. Never invent a detail the text doesn't support — leave a field null
+            rather than guess. If you can't confidently infer anything about an entry, omit it
+            from your response entirely (it stays in the catalogue with its OCR title regardless
+            of whether you respond to it — omitting it only means no extra details get added).
 
             Respond ONLY with valid JSON, nothing else:
             {
               "items": [
                 {
                   "index": 1,
-                  "title": "cleaned-up real title",
                   "artist_or_author": "artist, band, or author name, or null",
                   "category": "PRINT" or "AUDIO" or "VIDEO" or "GAME" or "OTHER" or null,
-                  "format": "CD" or "Vinyl LP" or "Book" or "DVD" or "Blu-ray" or "Game" or other, or null,
-                  "confidence": "HIGH" or "MEDIUM" or "LOW"
+                  "format": "CD" or "Vinyl LP" or "Book" or "DVD" or "Blu-ray" or "Game" or other, or null
                 }
               ]
             }
@@ -467,73 +504,57 @@ public class ShelfOcrService {
     // size a weaker model can actually reason over.
     private static final int INTERPRET_BATCH_SIZE = 15;
 
-    private List<RawItem> interpretCandidates(List<Candidate> candidates, int imgWidth, int imgHeight) {
-        List<RawItem> result = new ArrayList<>();
+    /** Mutates `items` in place, filling in category/format/artist wherever the AI responds for
+     * that index — titles and bounding boxes (already finalized from OCR) are never touched, and
+     * a batch that fails outright just leaves its items as plain OCR-only results. */
+    private void enrichWithAi(List<RawItem> items, List<Candidate> candidates) {
         for (int start = 0; start < candidates.size(); start += INTERPRET_BATCH_SIZE) {
-            List<Candidate> batch = candidates.subList(start, Math.min(candidates.size(), start + INTERPRET_BATCH_SIZE));
-            result.addAll(interpretBatch(batch, imgWidth, imgHeight));
+            int end = Math.min(candidates.size(), start + INTERPRET_BATCH_SIZE);
+            Map<Integer, Enrichment> batchResult = enrichBatch(candidates.subList(start, end));
+            for (Map.Entry<Integer, Enrichment> e : batchResult.entrySet()) {
+                int globalIndex = start + e.getKey() - 1;
+                RawItem base = items.get(globalIndex);
+                Enrichment enr = e.getValue();
+                items.set(globalIndex, new RawItem(
+                        base.title(), enr.artistOrAuthor(), enr.category(), enr.format(), base.bbox(), base.confidence()));
+            }
         }
-        log.debug("Shelf OCR: interpretation kept {} of {} candidates", result.size(), candidates.size());
-        return result;
     }
 
-    private List<RawItem> interpretBatch(List<Candidate> batch, int imgWidth, int imgHeight) {
+    private record Enrichment(String artistOrAuthor, MediaCategory category, String format) {}
+
+    private Map<Integer, Enrichment> enrichBatch(List<Candidate> batch) {
         StringBuilder prompt = new StringBuilder(INTERPRET_PROMPT_HEADER);
         for (int i = 0; i < batch.size(); i++) {
-            prompt.append(i + 1).append(". \"")
-                    .append(batch.get(i).text().replace("\"", "'").replace("\n", " / "))
-                    .append("\"\n");
+            prompt.append(i + 1).append(". \"").append(batch.get(i).text().replace("\"", "'")).append("\"\n");
         }
 
         try {
             String raw = visualScanService.callVisionModel(prompt.toString(), List.of(), VisionTask.OCR_INTERPRET);
-            log.debug("Shelf OCR: batch of {} -> response length {}", batch.size(), raw.length());
+            log.debug("Shelf OCR: enrichment batch of {} -> response length {}", batch.size(), raw.length());
             String json = visualScanService.extractJson(raw);
             JsonNode root = objectMapper.readTree(json);
             JsonNode itemsNode = root.path("items");
-            if (!itemsNode.isArray()) return List.of();
+            if (!itemsNode.isArray()) return Map.of();
 
-            List<RawItem> result = new ArrayList<>();
+            Map<Integer, Enrichment> result = new HashMap<>();
             for (JsonNode node : itemsNode) {
                 int index = node.path("index").asInt(-1);
                 if (index < 1 || index > batch.size()) continue;
-                String title = nullIfBlank(node.path("title").asText(null));
-                // Confirmed live, two distinct failure modes worth guarding against: (1) a model
-                // that can't do this task sometimes echoes the prompt's own JSON example back
-                // verbatim rather than failing outright, and (2) despite being told to omit
-                // unidentifiable entries, it sometimes "cleans up" a title by passing the raw
-                // garbled OCR text straight through unchanged — reuse the same real-text check
-                // candidates themselves have to pass, so a title has to actually look like words.
-                if (title == null || "cleaned-up real title".equalsIgnoreCase(title) || !looksLikeRealText(title)) continue;
-
-                Candidate c = batch.get(index - 1);
-                BoundingBox bbox = BoundingBox.builder()
-                        .x((double) c.left() / imgWidth)
-                        .y((double) c.top() / imgHeight)
-                        .w((double) (c.right() - c.left()) / imgWidth)
-                        .h((double) (c.bottom() - c.top()) / imgHeight)
-                        .build();
 
                 MediaCategory category = null;
                 try { category = MediaCategory.valueOf(node.path("category").asText("")); }
                 catch (IllegalArgumentException ignored) {}
 
-                Confidence confidence;
-                try { confidence = Confidence.valueOf(node.path("confidence").asText("MEDIUM")); }
-                catch (IllegalArgumentException e) { confidence = Confidence.MEDIUM; }
-
-                result.add(new RawItem(
-                        title.strip(),
+                result.put(index, new Enrichment(
                         nullIfBlank(node.path("artist_or_author").asText(null)),
                         category,
-                        nullIfBlank(node.path("format").asText(null)),
-                        bbox,
-                        confidence));
+                        nullIfBlank(node.path("format").asText(null))));
             }
             return result;
         } catch (Exception e) {
-            log.warn("OCR-interpretation batch failed: {}", e.getMessage());
-            return List.of();
+            log.warn("OCR-enrichment batch failed (items keep their plain OCR result): {}", e.getMessage());
+            return Map.of();
         }
     }
 
@@ -541,11 +562,11 @@ public class ShelfOcrService {
         return (s == null || s.isBlank() || "null".equalsIgnoreCase(s)) ? null : s;
     }
 
-    private record Candidate(int left, int top, int right, int bottom, String text) {
+    private record Candidate(int left, int top, int right, int bottom, String text, double confidence) {
         /** Maps a box found in a transposed image back to the original's coordinate space —
          * (x,y) in the transposed image is (y,x) in the source, so the box's axes swap too. */
         Candidate transposeBack() {
-            return new Candidate(top, left, bottom, right, text);
+            return new Candidate(top, left, bottom, right, text, confidence);
         }
     }
 }
