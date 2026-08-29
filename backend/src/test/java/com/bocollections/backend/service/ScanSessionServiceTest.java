@@ -73,7 +73,7 @@ class ScanSessionServiceTest {
 
         // Every draft response now looks up related editions by title — irrelevant to most tests,
         // default to "none found" so they don't have to stub it individually.
-        lenient().when(itemRepository.findOwnedByNormalizedTitle(any(), any(), any())).thenReturn(List.of());
+        lenient().when(itemRepository.findOwnedByNormalizedTitle(any(), any())).thenReturn(List.of());
 
         // Simulate DB-assigned IDs on save. Not every test exercises these — lenient() avoids
         // strict-stubbing failures on the tests that don't touch drafts/photos at all.
@@ -350,7 +350,7 @@ class ScanSessionServiceTest {
         stubSessionFound();
         com.bocollections.backend.entity.Item ownedDvd = com.bocollections.backend.entity.Item.builder()
                 .id(500L).title("Dredd").format("DVD").releaseYear(2012).build();
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), eq("dredd"), eq(List.of())))
+        when(itemRepository.findOwnedByNormalizedTitle(eq("dredd"), eq(List.of())))
                 .thenReturn(List.of(ownedDvd));
 
         ScanDraftRequest req = new ScanDraftRequest();
@@ -370,7 +370,7 @@ class ScanSessionServiceTest {
         stubSessionFound();
         com.bocollections.backend.entity.Item sameItem = com.bocollections.backend.entity.Item.builder()
                 .id(500L).title("Dredd").format("Blu-ray").build();
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), eq("dredd"), eq(List.of())))
+        when(itemRepository.findOwnedByNormalizedTitle(eq("dredd"), eq(List.of())))
                 .thenReturn(List.of(sameItem));
 
         ScanDraftRequest req = new ScanDraftRequest();
@@ -394,7 +394,7 @@ class ScanSessionServiceTest {
         ItemResponse createdItem = ItemResponse.builder().id(900L).title("New Item").build();
         when(itemService.create(any(ItemRequest.class))).thenReturn(createdItem);
 
-        when(collectionService.findEntryForItem(COLLECTION_ID, 900L, USER_ID)).thenReturn(Optional.empty());
+        when(collectionService.findEntryForItem(COLLECTION_ID, 900L)).thenReturn(Optional.empty());
         CollectionEntryResponse entryResponse = CollectionEntryResponse.builder().id(1L).collectionId(COLLECTION_ID).build();
         when(collectionService.addEntry(eq(COLLECTION_ID), any(CollectionEntryRequest.class), eq(USER_ID))).thenReturn(entryResponse);
 
@@ -423,7 +423,7 @@ class ScanSessionServiceTest {
                 .id(56L).sessionId(SESSION_ID).status(ScanDraftStatus.PENDING).matchKind(MatchKind.CONFIDENT)
                 .existingItemId(800L).title("Already catalogued").build();
         when(draftRepository.findByIdAndSessionId(56L, SESSION_ID)).thenReturn(Optional.of(draft));
-        when(collectionService.findEntryForItem(COLLECTION_ID, 800L, USER_ID)).thenReturn(Optional.empty());
+        when(collectionService.findEntryForItem(COLLECTION_ID, 800L)).thenReturn(Optional.empty());
         when(collectionService.addEntry(eq(COLLECTION_ID), any(CollectionEntryRequest.class), eq(USER_ID)))
                 .thenReturn(CollectionEntryResponse.builder().id(2L).build());
 
@@ -441,7 +441,7 @@ class ScanSessionServiceTest {
         when(draftRepository.findByIdAndSessionId(57L, SESSION_ID)).thenReturn(Optional.of(draft));
 
         CollectionEntryResponse existingEntry = CollectionEntryResponse.builder().id(3L).collectionId(COLLECTION_ID).build();
-        when(collectionService.findEntryForItem(COLLECTION_ID, 801L, USER_ID)).thenReturn(Optional.of(existingEntry));
+        when(collectionService.findEntryForItem(COLLECTION_ID, 801L)).thenReturn(Optional.of(existingEntry));
 
         CollectionEntryResponse result = service.approveDraft(SESSION_ID, 57L, USER_ID);
 
@@ -515,8 +515,10 @@ class ScanSessionServiceTest {
     }
 
     @Test
-    void createSession_rejectsCollectionNotOwnedByUser() {
-        when(collectionRepository.findByIdAndUserId(COLLECTION_ID, USER_ID)).thenReturn(Optional.empty());
+    void createSession_rejectsNonexistentCollection() {
+        // Collections are shared household-wide (see CollectionService's class doc) — there's no
+        // "exists but isn't yours" case anymore, only "doesn't exist at all".
+        when(collectionRepository.findById(COLLECTION_ID)).thenReturn(Optional.empty());
 
         ScanSessionRequest req = new ScanSessionRequest();
         req.setCollectionId(COLLECTION_ID);
@@ -529,7 +531,7 @@ class ScanSessionServiceTest {
     @Test
     void createSession_success() {
         Collection collection = Collection.builder().id(COLLECTION_ID).userId(USER_ID).name("My Books").build();
-        when(collectionRepository.findByIdAndUserId(COLLECTION_ID, USER_ID)).thenReturn(Optional.of(collection));
+        when(collectionRepository.findById(COLLECTION_ID)).thenReturn(Optional.of(collection));
         when(sessionRepository.save(any(ScanSession.class))).thenAnswer(inv -> {
             ScanSession s = inv.getArgument(0);
             s.setId(idSeq.getAndIncrement());

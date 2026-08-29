@@ -9,9 +9,13 @@ import com.bocollections.backend.entity.ThriftSightingPhoto;
 import com.bocollections.backend.entity.ThriftSourceMode;
 import com.bocollections.backend.exception.NotFoundException;
 import com.bocollections.backend.repository.ThriftSessionRepository;
+import com.bocollections.backend.repository.ThriftShelfPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingRepository;
+import com.bocollections.backend.repository.WishlistItemRepository;
+import com.bocollections.backend.service.lookup.MetadataLookupService;
 import com.bocollections.backend.service.storage.StorageService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,11 +40,14 @@ class ThriftSessionServiceTest {
     @Mock private ThriftSessionRepository sessionRepository;
     @Mock private ThriftSightingRepository sightingRepository;
     @Mock private ThriftSightingPhotoRepository photoRepository;
+    @Mock private ThriftShelfPhotoRepository shelfPhotoRepository;
     @Mock private ThriftService thriftService;
     @Mock private VisualScanService visualScanService;
     @Mock private TasteProfileService tasteProfileService;
     @Mock private StorageService storageService;
     @Mock private PlatformTransactionManager transactionManager;
+    @Mock private MetadataLookupService metadataLookupService;
+    @Mock private WishlistItemRepository wishlistItemRepository;
 
     private ThriftSessionService service;
 
@@ -49,7 +56,10 @@ class ThriftSessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ThriftSessionService(sessionRepository, sightingRepository, photoRepository, thriftService, visualScanService, tasteProfileService, storageService, transactionManager);
+        service = new ThriftSessionService(
+                sessionRepository, sightingRepository, photoRepository, shelfPhotoRepository, thriftService,
+                visualScanService, tasteProfileService, storageService, transactionManager, metadataLookupService,
+                new ObjectMapper(), wishlistItemRepository);
         lenient().when(thriftService.normalizeTitle(any())).thenAnswer(inv -> ((String) inv.getArgument(0)).toLowerCase());
         lenient().when(sightingRepository.save(any(ThriftSighting.class))).thenAnswer(inv -> inv.getArgument(0));
         // New sightings are inserted via a TransactionTemplate-wrapped saveAndFlush (see

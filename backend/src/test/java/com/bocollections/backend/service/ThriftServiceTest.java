@@ -44,7 +44,7 @@ class ThriftServiceTest {
     @Test
     void classifyItem_barcodeFastPath_ownedWhenInRequestedCollection() {
         when(itemRepository.findById(900L)).thenReturn(java.util.Optional.of(Item.builder().id(900L).title("Some Title").build()));
-        when(collectionEntryRepository.findByUserIdAndItemId(USER_ID, 900L)).thenReturn(List.of(
+        when(collectionEntryRepository.findByItemId(900L)).thenReturn(List.of(
                 CollectionEntry.builder().collectionId(5L).build(), CollectionEntry.builder().collectionId(6L).build()));
 
         var result = service.classifyItem(
@@ -55,7 +55,7 @@ class ThriftServiceTest {
         assertThat(result.itemId()).isEqualTo(900L);
         // Trusts the exact catalogue link once verified — never falls back to the fuzzy
         // findOwnedByNormalizedTitle path.
-        verify(itemRepository, never()).findOwnedByNormalizedTitle(any(), any(), any());
+        verify(itemRepository, never()).findOwnedByNormalizedTitle(any(), any());
     }
 
     @Test
@@ -63,7 +63,7 @@ class ThriftServiceTest {
         // Barcode-confirmed but not owned in any requested collection -> falls through to
         // not-owned/interesting, never DIFFERENT_VERSION (that's structurally shelf-mode-only).
         when(itemRepository.findById(900L)).thenReturn(java.util.Optional.of(Item.builder().id(900L).title("Some Title").build()));
-        when(collectionEntryRepository.findByUserIdAndItemId(USER_ID, 900L)).thenReturn(List.of(
+        when(collectionEntryRepository.findByItemId(900L)).thenReturn(List.of(
                 CollectionEntry.builder().collectionId(7L).build()));
         when(tasteProfileService.getOrCompute(USER_ID)).thenReturn(TasteProfile.builder().totalItems(0).build());
         when(tasteProfileService.scoreInteresting(any(), any(), any(), any(), any())).thenReturn(false);
@@ -79,7 +79,7 @@ class ThriftServiceTest {
     @Test
     void classifyItem_barcodeFastPath_upgradesToInterestingViaTasteProfile() {
         when(itemRepository.findById(900L)).thenReturn(java.util.Optional.of(Item.builder().id(900L).title("Some Title").build()));
-        when(collectionEntryRepository.findByUserIdAndItemId(USER_ID, 900L)).thenReturn(List.of());
+        when(collectionEntryRepository.findByItemId(900L)).thenReturn(List.of());
         TasteProfile profile = TasteProfile.builder().totalItems(50).build();
         when(tasteProfileService.getOrCompute(USER_ID)).thenReturn(profile);
         when(tasteProfileService.scoreInteresting(profile, MediaCategory.AUDIO, "CD", "Label", 2001)).thenReturn(true);
@@ -96,7 +96,7 @@ class ThriftServiceTest {
         // existingItemId points at nothing real (e.g. stale client state) -> don't trust it,
         // fall back to the normal fuzzy title lookup instead of blindly returning OWNED.
         when(itemRepository.findById(900L)).thenReturn(java.util.Optional.empty());
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), anyString(), any())).thenReturn(List.of());
+        when(itemRepository.findOwnedByNormalizedTitle(anyString(), any())).thenReturn(List.of());
         when(tasteProfileService.getOrCompute(USER_ID)).thenReturn(TasteProfile.builder().totalItems(0).build());
         when(tasteProfileService.scoreInteresting(any(), any(), any(), any(), any())).thenReturn(false);
 
@@ -113,7 +113,7 @@ class ThriftServiceTest {
         // existingItemId resolves to a real item, but its title has nothing to do with what was
         // actually identified -> the claim is untrustworthy, fall back instead of trusting it.
         when(itemRepository.findById(900L)).thenReturn(java.util.Optional.of(Item.builder().id(900L).title("Completely Different Thing").build()));
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), anyString(), any())).thenReturn(List.of());
+        when(itemRepository.findOwnedByNormalizedTitle(anyString(), any())).thenReturn(List.of());
         when(tasteProfileService.getOrCompute(USER_ID)).thenReturn(TasteProfile.builder().totalItems(0).build());
         when(tasteProfileService.scoreInteresting(any(), any(), any(), any(), any())).thenReturn(false);
 
@@ -128,7 +128,7 @@ class ThriftServiceTest {
     @Test
     void classifyItem_titleFallback_ownedWhenFormatMatches() {
         Item owned = Item.builder().id(42L).format("Vinyl LP").build();
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), anyString(), any())).thenReturn(List.of(owned));
+        when(itemRepository.findOwnedByNormalizedTitle(anyString(), any())).thenReturn(List.of(owned));
 
         var result = service.classifyItem(
                 "Abbey Road", MediaCategory.AUDIO, "Vinyl LP", null, null,
@@ -141,7 +141,7 @@ class ThriftServiceTest {
     @Test
     void classifyItem_titleFallback_differentVersionWhenFormatDoesNotMatch() {
         Item owned = Item.builder().id(42L).format("CD").build();
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), anyString(), any())).thenReturn(List.of(owned));
+        when(itemRepository.findOwnedByNormalizedTitle(anyString(), any())).thenReturn(List.of(owned));
 
         var result = service.classifyItem(
                 "Abbey Road", MediaCategory.AUDIO, "Vinyl LP", null, null,
@@ -153,7 +153,7 @@ class ThriftServiceTest {
 
     @Test
     void classifyItem_titleFallback_notOwnedChecksTasteProfile() {
-        when(itemRepository.findOwnedByNormalizedTitle(eq(USER_ID), anyString(), any())).thenReturn(List.of());
+        when(itemRepository.findOwnedByNormalizedTitle(anyString(), any())).thenReturn(List.of());
         TasteProfile profile = TasteProfile.builder().totalItems(50).build();
         when(tasteProfileService.getOrCompute(USER_ID)).thenReturn(profile);
         when(tasteProfileService.scoreInteresting(eq(profile), any(), any(), any(), any())).thenReturn(false);
