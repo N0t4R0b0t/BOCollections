@@ -69,11 +69,15 @@ app:
   vision:
     model: ${VISION_MODEL:llava-phi3}  # any Ollama vision model: llava:7b, moondream, llava-phi3
     # Per-task overrides — each defaults to app.vision.model, so setting nothing changes nothing.
-    # Worth pointing at a smaller/faster model for verify (quick yes/no match) or a bigger/more
-    # capable one for shelf (multi-item spatial detection) if you have more than one pulled.
+    # Worth pointing at a smaller/faster model for verify (quick yes/no match). Shelf-mode item
+    # detection no longer calls a vision model at all — see app.ocr below — but still uses a
+    # text-only call (ocr-interpret-model) to structure the OCR text ShelfOcrService extracts.
     verify-model: ${VISION_VERIFY_MODEL:${app.vision.model}}
     extract-model: ${VISION_EXTRACT_MODEL:${app.vision.model}}
-    shelf-model: ${VISION_SHELF_MODEL:${app.vision.model}}
+    ocr-interpret-model: ${VISION_OCR_INTERPRET_MODEL:${app.vision.model}}
+  ocr:
+    # Debian apt tesseract-ocr package layout; override if tessdata lives somewhere else.
+    tessdata-path: ${OCR_TESSDATA_PATH:/usr/share/tesseract-ocr/5/tessdata}
   discogs:
     token: ${DISCOGS_TOKEN:}           # optional: https://www.discogs.com/settings/developers
   tmdb:

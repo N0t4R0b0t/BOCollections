@@ -124,6 +124,41 @@ providers with Gemini (or Ollama) as the preferred one and the other as failover
 The `VisualScanService.extractJson()` helper strips prose that small vision models
 wrap around JSON despite being asked for raw output. Don't remove it.
 
+### Shelf-mode item detection: OCR, not a vision-LLM call
+
+`ShelfOcrService` — **not** a vision-LLM call — detects items in a shelf photo. Confirmed live
+against real photos: every vision-capable model tried (Gemini 2.5 Flash, `qwen2.5vl:7b`,
+`minicpm-v`, `llava:7b`, `gemma3:12b`) either pads invented items into blank shelf space or
+fabricates entirely unrelated titles once a photo has more than a few dozen items — a capability
+ceiling for whole-image multi-item detection, not a prompt-tuning problem. `llama3.2-vision:11b`
+can't be used at all: Ollama's newer llama.cpp-based engine dropped the `mllama` architecture
+(confirmed via upstream GitHub issue), and no version fixes this — don't try upgrading Ollama to
+"fix" it.
+
+Pipeline: CV segmentation (pixel-variance row/column banding, reusing the same "blank region"
+signal elsewhere in this app) finds candidate item boxes on the photo's full stored resolution,
+tried in both orientations (a second pass on a transposed copy) since real photos aren't always
+shot with items standing in a row — media stored flat in side-by-side stacks (spine text
+horizontal) needs the perpendicular split. Each candidate is OCR'd (Tesseract via Tess4J — the
+project's first native/JNA dependency, needs `tesseract-ocr`/`tesseract-ocr-eng` installed) at
+0°/±90°, upscaled first if small (a browser video-feed capture can be as low as 576x1024, making
+a spine crop unreadably small otherwise). Only a single **text-only** AI call
+(`VisionTask.OCR_INTERPRET`, empty media list, still goes through the same multi-endpoint
+failover) turns surviving OCR text into structured items — confined to interpreting text that's
+definitely really there, so it can't hallucinate a title with no textual basis.
+
+That said, the interpretation call is still AI, and a weak Ollama model doing structured
+extraction over noisy OCR text is meaningfully less reliable than Gemini at it — confirmed live:
+batching candidates (`INTERPRET_BATCH_SIZE = 15`, not all ~80-180 at once) was necessary just to
+stop `qwen2.5vl:7b` from collapsing into echoing the prompt's own JSON example back verbatim, and
+even with batching, real runs against the same photo have produced good real titles on one pass
+and only garbage on the next, purely from model non-determinism. `looksLikeRealText()` (a letter-
+run/ratio heuristic) filters obvious symbol-noise OCR output before it reaches the AI call, and
+a second copy of the same check filters the AI's returned titles too — neither catches
+plausible-looking letter garbage a weak model sometimes passes through unchanged despite being
+told to omit unidentifiable entries. This is a known, unresolved gap on Ollama-only setups, not
+something a future prompt tweak alone is likely to fully close.
+
 ## Performance notes
 
 - `CollectionService.getEntries` uses a batch `findAllById` to avoid N+1 queries —

@@ -1,28 +1,20 @@
 package com.bocollections.backend.service;
 
 import com.bocollections.backend.dto.TasteProfile;
+import com.bocollections.backend.dto.thrift.RawItem;
 import com.bocollections.backend.dto.thrift.ThriftItem;
-import com.bocollections.backend.dto.thrift.ThriftItem.BoundingBox;
 import com.bocollections.backend.dto.thrift.ThriftScanRequest;
 import com.bocollections.backend.dto.thrift.ThriftScanResponse;
 import com.bocollections.backend.entity.CollectionEntry;
-import com.bocollections.backend.entity.Confidence;
 import com.bocollections.backend.entity.Item;
 import com.bocollections.backend.entity.MediaCategory;
 import com.bocollections.backend.entity.OwnedStatus;
-import com.bocollections.backend.config.VisionTask;
 import com.bocollections.backend.repository.CollectionEntryRepository;
 import com.bocollections.backend.repository.ItemRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.content.Media;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
-import org.springframework.util.MimeType;
 
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
@@ -31,42 +23,13 @@ import java.util.List;
 @Slf4j
 public class ThriftService {
 
-    private final VisualScanService visualScanService;
+    private final ShelfOcrService shelfOcrService;
     private final ItemRepository itemRepository;
     private final CollectionEntryRepository collectionEntryRepository;
     private final TasteProfileService tasteProfileService;
-    private final ObjectMapper objectMapper;
-
-    private static final String THRIFT_PROMPT = """
-            You are helping a collector at a thrift store, record fair, or flea market.
-            Look at this image of a shelf and identify every visible physical media item
-            (CDs, vinyl records, books, DVDs, video games, magazines, etc.).
-            For each item you can see, provide its position as a bounding box with relative
-            coordinates (0.0 to 1.0, origin at top-left).
-            Respond ONLY with valid JSON, nothing else:
-            {
-              "items": [
-                {
-                  "title": "exact title as printed on the item",
-                  "artist_or_author": "artist, band, or author name, or null",
-                  "category": "PRINT" or "AUDIO" or "VIDEO" or "GAME" or "OTHER",
-                  "format": "CD" or "Vinyl LP" or "Book" or "DVD" or "Blu-ray" or "Game" or "Magazine" or other,
-                  "bbox": {"x": 0.12, "y": 0.05, "w": 0.08, "h": 0.90},
-                  "confidence": "HIGH" or "MEDIUM" or "LOW"
-                }
-              ]
-            }
-            Only include items you can actually read or clearly identify. Omit blurry or unreadable spines.
-            Do not invent, guess, or pad the list to fill the shelf's width — every item you report must
-            be a real object you can actually see in this specific photo. Blank wall, empty shelf space,
-            or the area beyond the last real item must never be reported as an item.
-            Each bounding box must tightly and accurately match that one item's own visible position and
-            size in this photo — measure it individually. Never reuse the same box, or a fixed-size guess,
-            for more than one item.
-            """;
 
     public ThriftScanResponse scan(ThriftScanRequest req, Long userId) {
-        List<RawItem> rawItems = identifyItems(req.getImageBase64(), req.getImageMimeType());
+        List<RawItem> rawItems = identifyItems(req.getImageBase64());
         // Fetched once per request rather than once per raw item — the profile can't change
         // mid-request, so a busy shelf with a dozen not-owned items would otherwise trigger a
         // dozen redundant freshness checks (and, on a cold cache, full recomputes) for identical data.
@@ -173,142 +136,12 @@ public class ThriftService {
         return title.toLowerCase().replaceAll("[^a-z0-9]+", " ").trim();
     }
 
-    private List<RawItem> identifyItems(String imageBase64, String mimeType) {
+    private List<RawItem> identifyItems(String imageBase64) {
         try {
             byte[] imageBytes = Base64.getDecoder().decode(imageBase64);
-            MimeType mime = visualScanService.parseMime(mimeType);
-
-            String raw = visualScanService.callVisionModel(
-                    THRIFT_PROMPT, List.of(new Media(mime, new ByteArrayResource(imageBytes))), VisionTask.SHELF);
-
-            List<RawItem> parsed = parseRawItems(raw);
-            log.debug("identifyItems: raw response length={}, parsed {} items", raw.length(), parsed.size());
-            return dropBlankRegionItems(parsed, imageBytes);
-
+            return shelfOcrService.identifyItems(imageBytes);
         } catch (Exception e) {
-            log.warn("Thrift vision scan failed: {}", e.getMessage());
-            return List.of();
-        }
-    }
-
-    /** Confirmed live against real shelf photos: past the last actual item on a shelf, the vision
-     * model routinely keeps inventing additional items (real-sounding titles, mechanically
-     * incrementing bbox positions) to pad out the row across the remaining blank wall/shelf space
-     * — a prompt instruction against this alone (see THRIFT_PROMPT) wasn't enough to stop it, so
-     * this is a deterministic backstop: any item whose bbox region is visually near-uniform (a
-     * blank wall or bare shelf has far lower pixel variance than an actual spine/cover, which
-     * always carries text, art, or at least an edge) almost certainly isn't a real object there,
-     * regardless of how plausible its title looks. Measured on a real photo: blank wall ~3-7
-     * grayscale stddev vs. ~48-57 for real items — 12 leaves a wide margin either side. */
-    private static final double BLANK_REGION_STDDEV_THRESHOLD = 12.0;
-
-    private List<RawItem> dropBlankRegionItems(List<RawItem> items, byte[] imageBytes) {
-        if (items.isEmpty()) return items;
-        try {
-            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imageBytes));
-            if (img == null) {
-                log.debug("dropBlankRegionItems: ImageIO.read returned null, keeping all {} items unfiltered", items.size());
-                return items;
-            }
-            List<RawItem> kept = new ArrayList<>();
-            for (RawItem item : items) {
-                if (isBlankRegion(img, item.bbox())) {
-                    log.debug("Dropping '{}' — its bbox region looks visually blank, likely hallucinated", item.title());
-                    continue;
-                }
-                kept.add(item);
-            }
-            log.debug("dropBlankRegionItems: {} raw -> {} kept", items.size(), kept.size());
-            return kept;
-        } catch (Exception e) {
-            log.debug("dropBlankRegionItems threw, keeping all {} items unfiltered: {}", items.size(), e.getMessage());
-            return items; // best-effort sanity check — never fail the whole scan over it
-        }
-    }
-
-    private boolean isBlankRegion(java.awt.image.BufferedImage img, BoundingBox bbox) {
-        int w = img.getWidth(), h = img.getHeight();
-        int left = (int) Math.round(bbox.getX() * w);
-        int top = (int) Math.round(bbox.getY() * h);
-        int right = Math.min(w, (int) Math.round((bbox.getX() + bbox.getW()) * w));
-        int bottom = Math.min(h, (int) Math.round((bbox.getY() + bbox.getH()) * h));
-        if (right <= left || bottom <= top) return false; // degenerate box — not this check's job
-
-        // Bounded sample grid rather than every pixel — irrelevant for a thin spine-sized box, but
-        // keeps this cheap if a bbox ever covers a large fraction of a large photo.
-        int stepX = Math.max(1, (right - left) / 60);
-        int stepY = Math.max(1, (bottom - top) / 60);
-
-        long sum = 0, sumSq = 0;
-        int n = 0;
-        for (int y = top; y < bottom; y += stepY) {
-            for (int x = left; x < right; x += stepX) {
-                int rgb = img.getRGB(x, y);
-                int gray = (((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF)) / 3;
-                sum += gray;
-                sumSq += (long) gray * gray;
-                n++;
-            }
-        }
-        if (n < 4) return false; // too few samples to judge confidently
-        double mean = (double) sum / n;
-        double variance = (double) sumSq / n - mean * mean;
-        return Math.sqrt(Math.max(0, variance)) < BLANK_REGION_STDDEV_THRESHOLD;
-    }
-
-    private double clamp01(double v) {
-        return Math.max(0.0, Math.min(1.0, v));
-    }
-
-    private List<RawItem> parseRawItems(String raw) {
-        try {
-            String json = visualScanService.extractJson(raw);
-            JsonNode root = objectMapper.readTree(json);
-            JsonNode itemsNode = root.path("items");
-            if (!itemsNode.isArray()) return List.of();
-
-            List<RawItem> result = new ArrayList<>();
-            for (JsonNode node : itemsNode) {
-                String title = node.path("title").asText(null);
-                if (title == null || title.isBlank()) continue;
-
-                // Small vision models drift toward malformed bbox output despite the prompt's
-                // explicit "origin at top-left" instruction — clamping here doesn't fix a
-                // fundamentally wrong guess, but it does stop a corner case (e.g. a raw x+w>1) from
-                // producing coordinates that render completely off-canvas or invert the arrow's
-                // above/below placement logic in ThriftResultOverlay.
-                JsonNode bboxNode = node.path("bbox");
-                double rawX = clamp01(bboxNode.path("x").asDouble(0));
-                double rawY = clamp01(bboxNode.path("y").asDouble(0));
-                double rawW = clamp01(bboxNode.path("w").asDouble(0.1));
-                double rawH = clamp01(bboxNode.path("h").asDouble(0.1));
-                BoundingBox bbox = BoundingBox.builder()
-                        .x(rawX)
-                        .y(rawY)
-                        .w(Math.min(rawW, 1.0 - rawX))
-                        .h(Math.min(rawH, 1.0 - rawY))
-                        .build();
-
-                MediaCategory category = null;
-                try { category = MediaCategory.valueOf(node.path("category").asText("")); }
-                catch (IllegalArgumentException ignored) {}
-
-                Confidence confidence;
-                try { confidence = Confidence.valueOf(node.path("confidence").asText("LOW")); }
-                catch (IllegalArgumentException e) { confidence = Confidence.LOW; }
-
-                result.add(new RawItem(
-                        title,
-                        nullIfBlank(node.path("artist_or_author").asText(null)),
-                        category,
-                        nullIfBlank(node.path("format").asText(null)),
-                        bbox,
-                        confidence));
-            }
-            return result;
-
-        } catch (Exception e) {
-            log.debug("Could not parse thrift vision response: {}", raw);
+            log.warn("Shelf OCR scan failed: {}", e.getMessage());
             return List.of();
         }
     }
@@ -340,12 +173,6 @@ public class ThriftService {
         if (a.contains("blu") && b.contains("blu")) return true;
         return false;
     }
-
-    private String nullIfBlank(String s) {
-        return (s == null || s.isBlank() || "null".equalsIgnoreCase(s)) ? null : s;
-    }
-
-    private record RawItem(String title, String artistOrAuthor, MediaCategory category, String format, BoundingBox bbox, Confidence confidence) {}
 
     public record ClassificationResult(OwnedStatus ownedStatus, Long itemId) {}
 }

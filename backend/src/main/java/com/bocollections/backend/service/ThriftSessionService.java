@@ -444,43 +444,6 @@ public class ThriftSessionService {
         }
     }
 
-    // Kept modest even after the resolution work that raised the STORED photo up to full
-    // resolution — a shelf photo covers a lot of ground and back-cover text can be small, so this
-    // is deliberately higher than a plain "just make out shapes" cap, but still bounded: sending
-    // the vision model a multi-thousand-pixel original would only add latency/cost for detail it
-    // doesn't need beyond this. Matches the frontend's own former VISION_ANALYZE_MAX_DIMENSION,
-    // now enforced here instead since analysis is entirely server-driven.
-    private static final int VISION_ANALYZE_MAX_DIMENSION = 1600;
-
-    /** Best-effort: falls back to the original bytes unchanged if decoding/re-encoding fails for
-     * any reason (corrupt/unsupported format) — analysis should still be attempted on whatever we
-     * have rather than failing the whole photo outright over a thumbnail step. */
-    private String downscaleForVision(String imageBase64) {
-        try {
-            byte[] original = Base64.getDecoder().decode(imageBase64);
-            java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(original));
-            if (src == null) return imageBase64;
-            int w = src.getWidth(), h = src.getHeight();
-            double scale = Math.min(1.0, (double) VISION_ANALYZE_MAX_DIMENSION / Math.max(w, h));
-            if (scale >= 1.0) return imageBase64; // already small enough — skip the re-encode
-
-            int targetW = Math.max(1, (int) Math.round(w * scale));
-            int targetH = Math.max(1, (int) Math.round(h * scale));
-            java.awt.image.BufferedImage scaled = new java.awt.image.BufferedImage(targetW, targetH, java.awt.image.BufferedImage.TYPE_INT_RGB);
-            java.awt.Graphics2D g = scaled.createGraphics();
-            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(src.getScaledInstance(targetW, targetH, java.awt.Image.SCALE_SMOOTH), 0, 0, null);
-            g.dispose();
-
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            javax.imageio.ImageIO.write(scaled, "jpg", out);
-            return Base64.getEncoder().encodeToString(out.toByteArray());
-        } catch (Exception e) {
-            log.warn("Downscale-for-vision failed, using original bytes: {}", e.getMessage());
-            return imageBase64;
-        }
-    }
-
     private ThriftSession findSessionOrThrow(Long sessionId, Long userId) {
         return sessionRepository.findByIdAndUserId(sessionId, userId)
                 .orElseThrow(() -> new NotFoundException("Thrift session not found: " + sessionId));
@@ -581,12 +544,10 @@ public class ThriftSessionService {
         }
 
         ThriftScanRequest scanReq = new ThriftScanRequest();
-        // The STORED photo (imageBase64, used below for photoKey/the sighting's evidence gallery)
-        // stays full resolution — only the copy actually sent to the vision model is downscaled.
-        // Analysis is now entirely server-driven (see ShelfPhotoProcessingTask), so this is the
-        // one place that split has to happen; it used to be done client-side before every shot
-        // was persisted server-side unconditionally.
-        scanReq.setImageBase64(downscaleForVision(imageBase64));
+        // Full resolution, unmodified — ShelfOcrService's OCR pass benefits directly from more
+        // pixels of small spine text, unlike the old whole-image vision-LLM call this replaced
+        // (which had its own copy downscaled here, since it didn't need the extra detail).
+        scanReq.setImageBase64(imageBase64);
         scanReq.setImageMimeType("image/jpeg");
         scanReq.setCollectionIds(collectionIds != null ? collectionIds : List.of());
         ThriftScanResponse response = thriftService.scan(scanReq, userId);

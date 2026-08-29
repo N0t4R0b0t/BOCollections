@@ -7,7 +7,6 @@ import com.bocollections.backend.entity.MediaCategory;
 import com.bocollections.backend.entity.OwnedStatus;
 import com.bocollections.backend.repository.CollectionEntryRepository;
 import com.bocollections.backend.repository.ItemRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +26,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class ThriftServiceTest {
 
-    @Mock private VisualScanService visualScanService;
+    @Mock private ShelfOcrService shelfOcrService;
     @Mock private ItemRepository itemRepository;
     @Mock private CollectionEntryRepository collectionEntryRepository;
     @Mock private TasteProfileService tasteProfileService;
@@ -38,7 +37,7 @@ class ThriftServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ThriftService(visualScanService, itemRepository, collectionEntryRepository, tasteProfileService, new ObjectMapper());
+        service = new ThriftService(shelfOcrService, itemRepository, collectionEntryRepository, tasteProfileService);
     }
 
     @Test

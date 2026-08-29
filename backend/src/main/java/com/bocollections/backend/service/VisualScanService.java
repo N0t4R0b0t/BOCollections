@@ -60,8 +60,8 @@ public class VisualScanService {
     @Value("${app.vision.extract-model}")
     private String legacyExtractModel;
 
-    @Value("${app.vision.shelf-model}")
-    private String legacyShelfModel;
+    @Value("${app.vision.ocr-interpret-model}")
+    private String legacyOcrInterpretModel;
 
     private List<ResolvedEndpoint> resolvedEndpoints;
 
@@ -77,7 +77,7 @@ public class VisualScanService {
             legacy.setModel(legacyModel);
             legacy.setVerifyModel(legacyVerifyModel);
             legacy.setExtractModel(legacyExtractModel);
-            legacy.setShelfModel(legacyShelfModel);
+            legacy.setOcrInterpretModel(legacyOcrInterpretModel);
             configured = List.of(legacy);
         }
         List<ResolvedEndpoint> resolved = configured.stream()

@@ -17,7 +17,9 @@ msg_info "Installing Dependencies"
 $STD apt install -y \
   nginx \
   redis-server \
-  rabbitmq-server
+  rabbitmq-server \
+  tesseract-ocr \
+  tesseract-ocr-eng
 msg_ok "Installed Dependencies"
 
 JAVA_VERSION="21" setup_java

@@ -57,6 +57,11 @@ dependencies {
     implementation platform('software.amazon.awssdk:bom:2.29.52')
     implementation 'software.amazon.awssdk:s3'
 
+    // Shelf-mode item detection: OCR + CV spine segmentation instead of trusting a vision LLM to
+    // enumerate items — see ShelfOcrService. First native (JNA) dependency in this project; needs
+    // the tesseract-ocr system package + trained data (see app.ocr.tessdata-path).
+    implementation 'net.sourceforge.tess4j:tess4j:5.11.0'
+
     implementation('org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0') {
         exclude group: 'org.webjars', module: 'swagger-ui'
     }

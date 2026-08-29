@@ -34,13 +34,13 @@ public class VisionProperties {
         private String model;
         private String verifyModel;
         private String extractModel;
-        private String shelfModel;
+        private String ocrInterpretModel;
 
         public String modelFor(VisionTask task) {
             String override = switch (task) {
                 case VERIFY -> verifyModel;
                 case EXTRACT -> extractModel;
-                case SHELF -> shelfModel;
+                case OCR_INTERPRET -> ocrInterpretModel;
             };
             return override != null ? override : model;
         }
