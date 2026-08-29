@@ -74,7 +74,9 @@ public class MetadataLookupService {
         Optional<Item> existing = itemRepository.findByBarcode(barcode);
         if (existing.isPresent()) {
             Item item = existing.get();
-            List<Long> ownedIn = entryRepository.findByUserIdAndItemId(userId, item.getId())
+            // Collections are shared household-wide — "owned in these collections" reflects the
+            // full shared picture, not just entries this particular user personally added.
+            List<Long> ownedIn = entryRepository.findByItemId(item.getId())
                     .stream().map(CollectionEntry::getCollectionId).toList();
 
             return LookupResult.builder()

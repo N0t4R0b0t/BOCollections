@@ -58,8 +58,9 @@ public interface CollectionEntryRepository extends JpaRepository<CollectionEntry
     @Query("SELECT e.collectionId AS collectionId, COUNT(e) AS count FROM CollectionEntry e WHERE e.collectionId IN :ids GROUP BY e.collectionId")
     List<CollectionCountProjection> countsByCollectionIds(@Param("ids") Set<Long> ids);
 
-    @Query("SELECT e FROM CollectionEntry e WHERE e.userId = :userId AND e.itemId = :itemId")
-    List<CollectionEntry> findByUserIdAndItemId(@Param("userId") Long userId, @Param("itemId") Long itemId);
+    // Collections are shared household-wide (see CollectionService's class doc) — "which
+    // collections is this item already in" is no longer scoped to one user's own entries.
+    List<CollectionEntry> findByItemId(Long itemId);
 
     /**
      * Cheap staleness check for the cached taste profile. Comparing count too (not just

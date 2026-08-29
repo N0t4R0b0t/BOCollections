@@ -103,7 +103,7 @@ public class ThriftService {
         }
 
         String normalized = normalizeTitle(title);
-        List<Item> owned = itemRepository.findOwnedByNormalizedTitle(userId, normalized, collectionIds);
+        List<Item> owned = itemRepository.findOwnedByNormalizedTitle(normalized, collectionIds);
 
         if (owned.isEmpty()) {
             return notOwnedOrInteresting(category, format, publisher, releaseYear, userId, cachedProfile);
@@ -133,7 +133,7 @@ public class ThriftService {
         Item item = itemRepository.findById(existingItemId).orElse(null);
         if (item == null || !titlesCorrespond(item.getTitle(), title)) return null;
 
-        List<Long> ownedCollectionIds = collectionEntryRepository.findByUserIdAndItemId(userId, existingItemId)
+        List<Long> ownedCollectionIds = collectionEntryRepository.findByItemId(existingItemId)
                 .stream().map(CollectionEntry::getCollectionId).toList();
         boolean owned = collectionIds == null || collectionIds.isEmpty()
                 ? !ownedCollectionIds.isEmpty()

@@ -757,7 +757,7 @@ public class ScanSessionService {
         String normalized = normalizeTitle(d.getTitle());
         if (normalized.isBlank()) return List.of();
 
-        return itemRepository.findOwnedByNormalizedTitle(userId, normalized, List.of()).stream()
+        return itemRepository.findOwnedByNormalizedTitle(normalized, List.of()).stream()
                 .filter(i -> !i.getId().equals(d.getExistingItemId()))
                 .map(i -> ScanDraftResponse.RelatedEdition.builder()
                         .itemId(i.getId())

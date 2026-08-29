@@ -100,10 +100,12 @@ public interface ItemRepository extends JpaRepository<Item, Long>, org.springfra
     Optional<Item> findByExternalSourceAndExternalId(String externalSource, String externalId);
 
     /**
-     * Finds items owned by a user (via CollectionEntry) whose title matches after normalizing
-     * both sides (lowercase, punctuation/whitespace collapsed to single spaces) — the caller
-     * must pass a title already normalized the same way (see ThriftService.normalizeTitle).
-     * When collectionIds is non-empty, restricts to those collections; otherwise all user collections.
+     * Finds items owned by the household (via CollectionEntry — collections are shared, see
+     * CollectionService's class doc, so "owned" is no longer scoped to one user's own entries)
+     * whose title matches after normalizing both sides (lowercase, punctuation/whitespace
+     * collapsed to single spaces) — the caller must pass a title already normalized the same way
+     * (see ThriftService.normalizeTitle). When collectionIds is non-empty, restricts to those
+     * collections; otherwise all collections.
      */
     @Query("""
             SELECT DISTINCT i FROM Item i
@@ -111,12 +113,10 @@ public interface ItemRepository extends JpaRepository<Item, Long>, org.springfra
               AND EXISTS (
                 SELECT ce FROM CollectionEntry ce
                 WHERE ce.itemId = i.id
-                  AND ce.userId = :userId
                   AND (:#{#collectionIds.isEmpty()} = true OR ce.collectionId IN :collectionIds)
               )
             """)
     List<Item> findOwnedByNormalizedTitle(
-            @Param("userId") Long userId,
             @Param("normalizedTitle") String normalizedTitle,
             @Param("collectionIds") List<Long> collectionIds);
 }
