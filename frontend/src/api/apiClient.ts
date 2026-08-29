@@ -212,10 +212,14 @@ export const apiClient = {
     http.get<ThriftShelfPhoto[]>(`/thrift-sessions/${sessionId}/shelf/photos`),
   deleteThriftShelfPhoto: (sessionId: number, photoId: number) =>
     http.delete<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}`),
-  // Resets a permanently-failed photo's attempt count so the background worker picks it back up
-  // on its next tick — returns immediately, doesn't run analysis inline.
+  // Resets a photo's attempt count and analyzed flag so the background worker picks it back up on
+  // its next tick — returns immediately, doesn't run analysis inline. Works whether the photo
+  // previously failed or already succeeded (a plain reprocess).
   retryThriftShelfPhoto: (sessionId: number, photoId: number) =>
     http.post<void>(`/thrift-sessions/${sessionId}/shelf/photos/${photoId}/retry`),
+  // Reprocesses every shelf photo in the trip at once — same reset, applied to the whole session.
+  reprocessAllThriftShelfPhotos: (sessionId: number) =>
+    http.post<void>(`/thrift-sessions/${sessionId}/shelf/photos/reprocess-all`),
   reextractThriftSighting: (sessionId: number, sightingId: number, hint?: string) =>
     http.post<ExtractResponse>(`/thrift-sessions/${sessionId}/sightings/${sightingId}/reextract`, { hint }, { timeout: VISION_TIMEOUT_MS }),
   updateThriftSighting: (sessionId: number, sightingId: number, data: ThriftSightingUpdateInput) =>

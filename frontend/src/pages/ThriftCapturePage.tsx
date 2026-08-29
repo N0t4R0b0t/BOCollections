@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   X, ShoppingBag, Camera as CameraIcon, ChevronLeft, ChevronRight,
-  Upload, Search, ArrowUpDown, ChevronDown, ChevronUp, Check, AlertTriangle, Clock, Star,
+  Upload, Search, ArrowUpDown, ChevronDown, ChevronUp, Check, AlertTriangle, Clock, Star, RefreshCw,
 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { CameraPreview } from '../components/scanner/CameraPreview';
@@ -487,6 +487,22 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
     });
   };
 
+  // Reprocesses every persisted photo this trip — same reset as retryShot, applied session-wide.
+  // Useful when older detections (e.g. bounding boxes) look off and a newer build might do
+  // better; nothing local to reset here either — the next poll picks up the cleared badges.
+  const [reprocessingAll, setReprocessingAll] = useState(false);
+  const reprocessAll = async () => {
+    if (reprocessingAll) return;
+    setReprocessingAll(true);
+    try {
+      await apiClient.reprocessAllThriftShelfPhotos(sessionId);
+    } catch (e: unknown) {
+      dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't reprocess photos") });
+    } finally {
+      setReprocessingAll(false);
+    }
+  };
+
   const downloadShot = (photo: { id: string | number; src: string }) => {
     const a = document.createElement('a');
     a.href = photo.src;
@@ -674,8 +690,19 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
       {/* Photo carousel */}
       {shots.length > 0 && (
         <div className="px-4 pb-2">
-          <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">
-            {shots.length} photo{shots.length !== 1 ? 's' : ''} this trip
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              {shots.length} photo{shots.length !== 1 ? 's' : ''} this trip
+            </div>
+            <button
+              onClick={() => void reprocessAll()}
+              disabled={reprocessingAll}
+              title="Re-run AI Vision on every photo this trip — useful if results (like bounding boxes) look off"
+              className="flex items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-50"
+            >
+              <RefreshCw size={12} className={reprocessingAll ? 'animate-spin' : ''} />
+              Reprocess all
+            </button>
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
             {shots.map((s, i) => {
@@ -696,14 +723,22 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
                       effect above); no entry means still queued (including a shot not yet
                       persisted at all, mid-camera-batch before "Done"). */}
                   {analysis?.status === 'done' && (analysis.foundCount ?? 0) > 0 && (
-                    <div title={`${analysis.foundCount} item${analysis.foundCount !== 1 ? 's' : ''} found`} className="absolute -bottom-1.5 -right-1.5 bg-emerald-600 text-white rounded-full min-w-5 h-5 px-1 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900 text-[10px] font-bold">
+                    <button
+                      onClick={() => retryShot(s)}
+                      title={`${analysis.foundCount} item${analysis.foundCount !== 1 ? 's' : ''} found — tap to reprocess this photo`}
+                      className="absolute -bottom-1.5 -right-1.5 bg-emerald-600 text-white rounded-full min-w-5 h-5 px-1 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900 text-[10px] font-bold"
+                    >
                       {analysis.foundCount}
-                    </div>
+                    </button>
                   )}
                   {analysis?.status === 'done' && !((analysis.foundCount ?? 0) > 0) && (
-                    <div title="Analyzed — nothing found" className="absolute -bottom-1.5 -right-1.5 bg-gray-400 dark:bg-gray-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
+                    <button
+                      onClick={() => retryShot(s)}
+                      title="Analyzed — nothing found. Tap to reprocess this photo."
+                      className="absolute -bottom-1.5 -right-1.5 bg-gray-400 dark:bg-gray-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900"
+                    >
                       <Check size={11} strokeWidth={3} />
-                    </div>
+                    </button>
                   )}
                   {analysis?.status === 'failed' && (
                     <button

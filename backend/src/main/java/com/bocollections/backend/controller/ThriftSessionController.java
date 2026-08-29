@@ -149,6 +149,18 @@ public class ThriftSessionController {
         return ResponseEntity.accepted().build();
     }
 
+    @PostMapping("/{id}/shelf/photos/reprocess-all")
+    @Operation(
+        summary = "Reprocess every shelf photo in this trip",
+        description = "Resets every photo back to unanalyzed so ShelfPhotoProcessingTask re-runs AI Vision on " +
+                      "all of them — useful when older detections (e.g. bounding boxes) look wrong and a newer " +
+                      "build might do better. Returns immediately; watch the photo carousel for progress."
+    )
+    public ResponseEntity<Void> reprocessAllShelfPhotos(@PathVariable Long id, Authentication auth) {
+        thriftSessionService.reprocessAllShelfPhotos(id, userId(auth));
+        return ResponseEntity.accepted().build();
+    }
+
     @DeleteMapping("/{id}/shelf/photos/{photoId}")
     @Operation(summary = "Delete a raw shelf photo")
     public ResponseEntity<Void> deleteShelfPhoto(@PathVariable Long id, @PathVariable Long photoId, Authentication auth) {

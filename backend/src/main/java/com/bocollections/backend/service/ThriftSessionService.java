@@ -674,16 +674,32 @@ public class ThriftSessionService {
         });
     }
 
-    /** Resets a permanently-failed shelf photo's attempt count so ShelfPhotoProcessingTask picks
-     * it back up on its next tick — the frontend's "failed" badge is now the only user-facing
-     * retry affordance, since analysis itself is no longer client-driven. */
+    /** Resets a shelf photo back to unanalyzed so ShelfPhotoProcessingTask picks it back up on its
+     * next tick — used both for the frontend's "failed" badge retry affordance and for a plain
+     * reprocess of an already-successful photo (e.g. a detection made under an older, buggier
+     * build). Re-analysis records fresh sighting/detection evidence via recordSighting's existing
+     * merge-by-title logic rather than replacing anything in place — see analyzeStoredShelfPhoto. */
     @Transactional
     public void retryShelfPhoto(Long sessionId, Long shelfPhotoId, Long userId) {
         findSessionOrThrow(sessionId, userId);
         ThriftShelfPhoto photo = shelfPhotoRepository.findByIdAndSessionId(shelfPhotoId, sessionId)
                 .orElseThrow(() -> new NotFoundException("Photo not found: " + shelfPhotoId));
+        photo.setAnalyzed(false);
         photo.setAnalyzeAttempts(0);
         shelfPhotoRepository.save(photo);
+    }
+
+    /** Bulk version of retryShelfPhoto — reprocesses every shelf photo in a session, e.g. after a
+     * detection-quality fix ships and existing bounding boxes from an older run look wrong. */
+    @Transactional
+    public void reprocessAllShelfPhotos(Long sessionId, Long userId) {
+        findSessionOrThrow(sessionId, userId);
+        List<ThriftShelfPhoto> photos = shelfPhotoRepository.findBySessionIdOrderByCreatedAtAsc(sessionId);
+        for (ThriftShelfPhoto photo : photos) {
+            photo.setAnalyzed(false);
+            photo.setAnalyzeAttempts(0);
+        }
+        shelfPhotoRepository.saveAll(photos);
     }
 
     /** A shelf photo whose owning session no longer exists (see ShelfPhotoProcessingTask) —
