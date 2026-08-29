@@ -190,3 +190,13 @@ export interface UserSummary {
   status: 'ACTIVE' | 'DISABLED';
   createdAt: string;
 }
+
+export type WishlistItemType = 'TITLE' | 'PERSON' | 'FRANCHISE';
+
+export interface WishlistItem {
+  id: number;
+  type: WishlistItemType;
+  value: string;
+  notes?: string;
+  createdAt: string;
+}

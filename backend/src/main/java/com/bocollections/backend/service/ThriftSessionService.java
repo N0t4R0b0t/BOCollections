@@ -20,6 +20,8 @@ import com.bocollections.backend.repository.ThriftShelfPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingCountProjection;
 import com.bocollections.backend.repository.ThriftSightingPhotoRepository;
 import com.bocollections.backend.repository.ThriftSightingRepository;
+import com.bocollections.backend.repository.WishlistItemRepository;
+import com.bocollections.backend.entity.WishlistItem;
 import com.bocollections.backend.dto.LookupResult;
 import com.bocollections.backend.service.lookup.MetadataLookupService;
 import com.bocollections.backend.service.storage.StorageService;
@@ -65,6 +67,7 @@ public class ThriftSessionService {
     private final PlatformTransactionManager transactionManager;
     private final MetadataLookupService metadataLookupService;
     private final ObjectMapper objectMapper;
+    private final WishlistItemRepository wishlistItemRepository;
 
     @Transactional
     public ThriftSessionResponse createSession(ThriftSessionRequest req, Long userId) {
@@ -263,6 +266,7 @@ public class ThriftSessionService {
                 // Only for a sighting with no catalogue link — an OWNED/DIFFERENT_VERSION item's
                 // cover comes from the catalogue item itself (fetched client-side by itemId).
                 .coverUrl(itemId == null ? enrichment.coverUrl() : null)
+                .wishlistMatch(matchWishlist(title, artistOrAuthor))
                 .build();
         if (tryInsert(sighting)) {
             if (photoStorageKey != null) {
@@ -370,6 +374,31 @@ public class ThriftSessionService {
      * optional. Runs synchronously inline with recordSighting — adds real latency (one external
      * HTTP call) but only on a brand-new sighting, not on every re-sighting of the same title this
      * trip. */
+    /** Case-insensitive substring match, checked both directions — "Harry Potter" (a wishlist
+     * FRANCHISE/TITLE entry) matches a sighting titled "Harry Potter and the Deathly Hallows Part
+     * 2" (value found inside the longer title), and an exact PERSON entry like "Tom Hanks" matches
+     * a sighting's artistOrAuthor the same way. This is a simple heuristic, not real franchise
+     * knowledge — a wishlist entry has to actually share text with the title/credit to match; it
+     * won't infer that "Fast X" belongs to a "Fast and Furious" franchise entry. Returns the first
+     * matching entry's own value (shown to the user as why it matched), or null. */
+    private String matchWishlist(String title, String artistOrAuthor) {
+        List<WishlistItem> items = wishlistItemRepository.findAll();
+        if (items.isEmpty()) return null;
+        String lowerTitle = title != null ? title.toLowerCase() : "";
+        String lowerArtist = artistOrAuthor != null ? artistOrAuthor.toLowerCase() : "";
+        for (WishlistItem item : items) {
+            String value = item.getValue();
+            if (value == null || value.isBlank()) continue;
+            String lowerValue = value.toLowerCase();
+            boolean matches = switch (item.getType()) {
+                case TITLE, FRANCHISE -> !lowerTitle.isBlank() && (lowerTitle.contains(lowerValue) || lowerValue.contains(lowerTitle));
+                case PERSON -> !lowerArtist.isBlank() && (lowerArtist.contains(lowerValue) || lowerValue.contains(lowerArtist));
+            };
+            if (matches) return value;
+        }
+        return null;
+    }
+
     private TitleEnrichment fetchTitleEnrichment(String title, MediaCategory category) {
         if (title == null || title.isBlank() || category == null) return TitleEnrichment.EMPTY;
         try {
@@ -406,6 +435,43 @@ public class ThriftSessionService {
         }
     }
 
+    // Kept modest even after the resolution work that raised the STORED photo up to full
+    // resolution — a shelf photo covers a lot of ground and back-cover text can be small, so this
+    // is deliberately higher than a plain "just make out shapes" cap, but still bounded: sending
+    // the vision model a multi-thousand-pixel original would only add latency/cost for detail it
+    // doesn't need beyond this. Matches the frontend's own former VISION_ANALYZE_MAX_DIMENSION,
+    // now enforced here instead since analysis is entirely server-driven.
+    private static final int VISION_ANALYZE_MAX_DIMENSION = 1600;
+
+    /** Best-effort: falls back to the original bytes unchanged if decoding/re-encoding fails for
+     * any reason (corrupt/unsupported format) — analysis should still be attempted on whatever we
+     * have rather than failing the whole photo outright over a thumbnail step. */
+    private String downscaleForVision(String imageBase64) {
+        try {
+            byte[] original = Base64.getDecoder().decode(imageBase64);
+            java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(original));
+            if (src == null) return imageBase64;
+            int w = src.getWidth(), h = src.getHeight();
+            double scale = Math.min(1.0, (double) VISION_ANALYZE_MAX_DIMENSION / Math.max(w, h));
+            if (scale >= 1.0) return imageBase64; // already small enough — skip the re-encode
+
+            int targetW = Math.max(1, (int) Math.round(w * scale));
+            int targetH = Math.max(1, (int) Math.round(h * scale));
+            java.awt.image.BufferedImage scaled = new java.awt.image.BufferedImage(targetW, targetH, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g = scaled.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(src.getScaledInstance(targetW, targetH, java.awt.Image.SCALE_SMOOTH), 0, 0, null);
+            g.dispose();
+
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(scaled, "jpg", out);
+            return Base64.getEncoder().encodeToString(out.toByteArray());
+        } catch (Exception e) {
+            log.warn("Downscale-for-vision failed, using original bytes: {}", e.getMessage());
+            return imageBase64;
+        }
+    }
+
     private ThriftSession findSessionOrThrow(Long sessionId, Long userId) {
         return sessionRepository.findByIdAndUserId(sessionId, userId)
                 .orElseThrow(() -> new NotFoundException("Thrift session not found: " + sessionId));
@@ -439,6 +505,7 @@ public class ThriftSessionService {
                 .publisher(s.getPublisher())
                 .releaseYear(s.getReleaseYear())
                 .genre(s.getGenre())
+                .wishlistMatch(s.getWishlistMatch())
                 .ownedStatus(s.getOwnedStatus())
                 .itemId(s.getItemId())
                 .coverUrl(s.getCoverUrl())
@@ -505,7 +572,12 @@ public class ThriftSessionService {
         }
 
         ThriftScanRequest scanReq = new ThriftScanRequest();
-        scanReq.setImageBase64(imageBase64);
+        // The STORED photo (imageBase64, used below for photoKey/the sighting's evidence gallery)
+        // stays full resolution — only the copy actually sent to the vision model is downscaled.
+        // Analysis is now entirely server-driven (see ShelfPhotoProcessingTask), so this is the
+        // one place that split has to happen; it used to be done client-side before every shot
+        // was persisted server-side unconditionally.
+        scanReq.setImageBase64(downscaleForVision(imageBase64));
         scanReq.setImageMimeType("image/jpeg");
         scanReq.setCollectionIds(collectionIds != null ? collectionIds : List.of());
         ThriftScanResponse response = thriftService.scan(scanReq, userId);
@@ -575,8 +647,32 @@ public class ThriftSessionService {
                 .url(storageService.publicUrl(p.getStorageKey()))
                 .analyzed(p.getAnalyzed())
                 .foundCount(p.getFoundCount())
+                .failed(!p.getAnalyzed() && p.getAnalyzeAttempts() >= ThriftShelfPhoto.MAX_ANALYZE_ATTEMPTS)
                 .createdAt(p.getCreatedAt())
                 .build();
+    }
+
+    /** Records a failed background-analyze attempt — separate, small transaction from
+     * analyzeStoredShelfPhoto itself, called from ShelfPhotoProcessingTask's catch block: if the
+     * scan failed, that method's own @Transactional already rolled back, so this increment has to
+     * happen as its own independent write to actually stick. */
+    @Transactional
+    public void incrementShelfPhotoAttempts(Long shelfPhotoId) {
+        shelfPhotoRepository.findById(shelfPhotoId).ifPresent(p -> {
+            p.setAnalyzeAttempts(p.getAnalyzeAttempts() + 1);
+            shelfPhotoRepository.save(p);
+        });
+    }
+
+    /** A shelf photo whose owning session no longer exists (see ShelfPhotoProcessingTask) —
+     * marked done with nothing found so background processing stops picking it up forever. */
+    @Transactional
+    public void markShelfPhotoOrphaned(Long shelfPhotoId) {
+        shelfPhotoRepository.findById(shelfPhotoId).ifPresent(p -> {
+            p.setAnalyzed(true);
+            p.setFoundCount(0);
+            shelfPhotoRepository.save(p);
+        });
     }
 
     // --- Sighting photo gallery + re-extraction ---

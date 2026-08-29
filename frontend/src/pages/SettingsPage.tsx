@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Download, Trash2, Sun, Moon, Monitor, UserPlus, UserX, UserCheck } from 'lucide-react';
+import { RefreshCw, Download, Trash2, Sun, Moon, Monitor, UserPlus, UserX, UserCheck, Star, Plus, X } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
 import { AppLayout } from '../components/layout/AppLayout';
 import { Spinner } from '../components/ui/Spinner';
@@ -7,13 +7,19 @@ import { apiError } from '../utils/apiError';
 import { downloadBlob } from '../utils/downloadBlob';
 import { useThemeStore, type Theme } from '../store/themeStore';
 import { useAuthStore } from '../store/authStore';
-import type { UserSummary } from '../types';
+import type { UserSummary, WishlistItem, WishlistItemType } from '../types';
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
   { value: 'dark', label: 'Dark', icon: Moon },
   { value: 'system', label: 'System', icon: Monitor },
 ];
+
+const WISHLIST_TYPE_LABELS: Record<WishlistItemType, string> = {
+  TITLE: 'Title',
+  PERSON: 'Actor / Author',
+  FRANCHISE: 'Franchise',
+};
 
 export function SettingsPage() {
   const { theme, setTheme } = useThemeStore();
@@ -35,6 +41,14 @@ export function SettingsPage() {
   const [usersError, setUsersError] = useState<string | null>(null);
   const [statusChangingId, setStatusChangingId] = useState<number | null>(null);
 
+  const [wishlist, setWishlist] = useState<WishlistItem[] | null>(null);
+  const [wishlistLoading, setWishlistLoading] = useState(true);
+  const [wishlistError, setWishlistError] = useState<string | null>(null);
+  const [newWishlistType, setNewWishlistType] = useState<WishlistItemType>('TITLE');
+  const [newWishlistValue, setNewWishlistValue] = useState('');
+  const [wishlistSaving, setWishlistSaving] = useState(false);
+  const [deletingWishlistId, setDeletingWishlistId] = useState<number | null>(null);
+
   useEffect(() => {
     apiClient.getAppSettings()
       .then((res) => setRegistrationEnabled(res.data.registrationEnabled))
@@ -43,7 +57,40 @@ export function SettingsPage() {
       .then((res) => setUsers(res.data))
       .catch((e) => setUsersError(apiError(e, 'Failed to load users')))
       .finally(() => setUsersLoading(false));
+    apiClient.getWishlist()
+      .then((res) => setWishlist(res.data))
+      .catch((e) => setWishlistError(apiError(e, 'Failed to load wishlist')))
+      .finally(() => setWishlistLoading(false));
   }, []);
+
+  const handleAddWishlistItem = async () => {
+    const value = newWishlistValue.trim();
+    if (!value) return;
+    setWishlistSaving(true);
+    setWishlistError(null);
+    try {
+      const res = await apiClient.addWishlistItem(newWishlistType, value);
+      setWishlist((prev) => [res.data, ...(prev ?? [])]);
+      setNewWishlistValue('');
+    } catch (e) {
+      setWishlistError(apiError(e, 'Failed to add wishlist item'));
+    } finally {
+      setWishlistSaving(false);
+    }
+  };
+
+  const handleDeleteWishlistItem = async (id: number) => {
+    setDeletingWishlistId(id);
+    setWishlistError(null);
+    try {
+      await apiClient.deleteWishlistItem(id);
+      setWishlist((prev) => prev?.filter((w) => w.id !== id) ?? null);
+    } catch (e) {
+      setWishlistError(apiError(e, 'Failed to remove wishlist item'));
+    } finally {
+      setDeletingWishlistId(null);
+    }
+  };
 
   const handleToggleRegistration = async () => {
     if (registrationEnabled === null) return;
@@ -215,6 +262,70 @@ export function SettingsPage() {
             <p className="text-sm text-gray-400 dark:text-gray-500">No users found.</p>
           )}
           {usersError && <p className="text-sm text-red-600 dark:text-red-400 mt-3">{usersError}</p>}
+        </section>
+
+        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-1">Wishlist</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            A shared household list — a title, actor/author, or franchise. When shelf-mode AI
+            Vision spots a match while thrifting, it's flagged with a <Star size={12} className="inline text-amber-500 fill-amber-500 -mt-0.5" /> in the results.
+          </p>
+          <div className="flex gap-2 mb-3">
+            <select
+              value={newWishlistType}
+              onChange={(e) => setNewWishlistType(e.target.value as WishlistItemType)}
+              className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 text-sm bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              {(Object.keys(WISHLIST_TYPE_LABELS) as WishlistItemType[]).map((t) => (
+                <option key={t} value={t}>{WISHLIST_TYPE_LABELS[t]}</option>
+              ))}
+            </select>
+            <input
+              value={newWishlistValue}
+              onChange={(e) => setNewWishlistValue(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void handleAddWishlistItem(); }}
+              placeholder="e.g. Harry Potter, Tom Hanks…"
+              className="flex-1 min-w-0 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              onClick={handleAddWishlistItem}
+              disabled={wishlistSaving || !newWishlistValue.trim()}
+              className="flex items-center gap-1.5 bg-indigo-600 text-white rounded-lg px-3 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+            >
+              {wishlistSaving ? <Spinner size="sm" /> : <Plus size={16} />}
+              Add
+            </button>
+          </div>
+          {wishlistLoading ? (
+            <Spinner size="sm" />
+          ) : wishlist && wishlist.length > 0 ? (
+            <div className="space-y-2">
+              {wishlist.map((w) => (
+                <div
+                  key={w.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mr-2">
+                      {WISHLIST_TYPE_LABELS[w.type]}
+                    </span>
+                    <span className="text-sm text-gray-900 dark:text-gray-100">{w.value}</span>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteWishlistItem(w.id)}
+                    disabled={deletingWishlistId === w.id}
+                    title="Remove from wishlist"
+                    className="shrink-0 text-gray-400 dark:text-gray-500 hover:text-red-500 disabled:opacity-50 p-1"
+                  >
+                    {deletingWishlistId === w.id ? <Spinner size="sm" /> : <X size={16} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-400 dark:text-gray-500">Nothing on the wishlist yet.</p>
+          )}
+          {wishlistError && <p className="text-sm text-red-600 dark:text-red-400 mt-3">{wishlistError}</p>}
         </section>
 
         <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5">

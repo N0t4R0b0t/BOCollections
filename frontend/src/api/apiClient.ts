@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { isNativePlatform } from '../utils/platform';
 import { getServerUrl } from '../utils/serverUrl';
-import type { AuthResponse, AppSettings, Collection, CollectionEntry, CollectionExport, Item, ItemFacets, ItemFilters, MediaCategory, Page, UserSummary } from '../types';
+import type { AuthResponse, AppSettings, Collection, CollectionEntry, CollectionExport, Item, ItemFacets, ItemFilters, MediaCategory, Page, UserSummary, WishlistItem, WishlistItemType } from '../types';
 import type { LookupResult, ScanVerifyResponse, ExtractResponse } from '../types/scan';
 import type { ThriftScanResponse } from '../types/thrift';
 import type { ScanSession, ScanDraft, ScanDraftInput, ScanDraftPhotoInput, SessionStatus } from '../types/scanSession';
@@ -133,6 +133,12 @@ export const apiClient = {
   getUsers: () => http.get<UserSummary[]>('/settings/users'),
   updateUserStatus: (userId: number, status: 'ACTIVE' | 'DISABLED') =>
     http.patch<UserSummary>(`/settings/users/${userId}`, { status }),
+
+  // Wishlist — shared household list, matched against thrifting shelf-mode results.
+  getWishlist: () => http.get<WishlistItem[]>('/wishlist'),
+  addWishlistItem: (type: WishlistItemType, value: string, notes?: string) =>
+    http.post<WishlistItem>('/wishlist', { type, value, notes }),
+  deleteWishlistItem: (id: number) => http.delete<void>(`/wishlist/${id}`),
 
   // Items
   searchItems: (q: string, page = 0, size = 20, filters?: ItemFilters) =>

@@ -58,6 +58,12 @@ public class ThriftSighting {
     @Column(length = 255)
     private String genre;
 
+    // The wishlist entry's own value string when this sighting matched one at creation time (see
+    // ThriftSessionService's wishlist-matching hook) — null when nothing matched. Not re-checked
+    // on a later re-sighting update, same once-at-creation convention as coverUrl/genre.
+    @Column(name = "wishlist_match", length = 255)
+    private String wishlistMatch;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "owned_status", nullable = false, length = 20)
     private OwnedStatus ownedStatus;

@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   X, ShoppingBag, Camera as CameraIcon, ChevronLeft, ChevronRight,
-  Upload, Search, ArrowUpDown, ChevronDown, ChevronUp, Check, AlertTriangle, Loader2, Clock,
+  Upload, Search, ArrowUpDown, ChevronDown, ChevronUp, Check, AlertTriangle, Clock, Star,
 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { CameraPreview } from '../components/scanner/CameraPreview';
@@ -16,7 +16,6 @@ import { useHeldItemLoop } from '../hooks/useHeldItemLoop';
 import { useCollectionStore } from '../store/collectionStore';
 import { apiClient } from '../api/apiClient';
 import { apiError } from '../utils/apiError';
-import { withSlowNotice } from '../utils/withSlowNotice';
 import { mediaUrl } from '../utils/mediaUrl';
 import { CATEGORY_LABELS } from '../types';
 import { OWNED_STATUS_COLOR, OWNED_STATUS_LABEL } from '../types/thrift';
@@ -26,13 +25,11 @@ import type { ThriftSession, ThriftSighting } from '../types/thriftSession';
 
 type Mode = 'SHELF' | 'HELD_ITEM';
 type ShelfView = 'TRIP' | 'CAMERA';
-const STILL_WORKING_MESSAGE = 'Still working — this can take a while with the current AI model…';
 // Shots are captured/uploaded and STORED at full resolution (so the carousel/lightbox can be
-// zoomed into to read a spine or back-cover by eye) — this constant only governs the SEPARATE,
-// downscaled copy sent to the vision model (see toVisionCopy). Deliberately higher than the old
-// blanket 1024px cap: a shelf photo covers a lot of ground, and back-cover text especially can be
-// small — the model needs real detail to read it, not just make out shapes and colors.
-const VISION_ANALYZE_MAX_DIMENSION = 1600;
+// zoomed into to read a spine or back-cover by eye) — a separate, downscaled copy is produced
+// server-side just for the vision model (see ThriftSessionService.downscaleForVision), since
+// analysis now runs entirely in the background there (see ShelfPhotoProcessingTask), not driven
+// by this page at all.
 // Uploaded camera-roll photos can be 4000px+ on a side — that's an unreasonably large base64
 // payload for what's still "zoomable enough to read a spine," so uploads (unlike live camera
 // captures, which are already naturally bounded by the getUserMedia stream's own resolution) get
@@ -43,10 +40,11 @@ const UPLOAD_MAX_DIMENSION = 3000;
 // have fully released the camera hardware yet; "could not start video source" is Android's raw
 // NotReadableError surfacing exactly that race (see CLAUDE.md's native camera section).
 const CAMERA_SETTLE_MS = 400;
-// One retry per photo before giving up on it — a single flaky vision call shouldn't silently
-// abort the rest of the batch, and most transient failures (a slow/timed-out Ollama call) succeed
-// on a second attempt without the user needing to notice or intervene.
-const ANALYZE_MAX_ATTEMPTS = 2;
+// How often the trip page polls for background-analyze progress while it's open — the backend
+// has no push mechanism (no SSE/WebSocket anywhere in this app), so this is the only way the
+// found-items list and per-shot badges pick up work that finished while this page (or the whole
+// app) wasn't even open, e.g. the phone was locked in a pocket for a few minutes.
+const POLL_INTERVAL_MS = 4000;
 
 export function ThriftCapturePage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -93,7 +91,7 @@ export function ThriftCapturePage() {
         </div>
 
         {mode === 'SHELF'
-          ? <ShelfModePanel sessionId={id} collectionIds={collectionIds} />
+          ? <ShelfModePanel sessionId={id} />
           : <HeldItemModePanel sessionId={id} collectionIds={collectionIds} />}
       </div>
     </AppLayout>
@@ -121,20 +119,15 @@ interface StatusLogEntry {
 // not just the current analyze pass, so it grows across camera/upload rounds without this cap.
 const STATUS_LOG_LIMIT = 50;
 
-interface AnalyzeProgress {
-  current: number;
-  total: number;
-}
-
-/** Per-shot AI-vision outcome, shown as a badge on that shot's carousel thumbnail. `foundCount`
- * is only known for shots analyzed this session (restored shots were already analyzed as part of
- * whatever earlier persist+analyze pass created them, but the frontend has no way to look that
- * count back up after a remount — see LOAD_SHOTS — so they render 'done' with no count). */
+/** Per-shot AI-vision outcome, shown as a badge on that shot's carousel thumbnail — entirely
+ * server-tracked (see ThriftShelfPhotoResponse.analyzed/foundCount/failed), not something the
+ * client drives itself: analysis runs continuously in the background regardless of whether this
+ * page is even open (see ShelfPhotoProcessingTask), so 'queued' vs 'done' is just whatever the
+ * last poll saw, not a local state machine. No 'analyzing' state — the client has no way to know
+ * exactly which photo the backend is working on at any given moment, only what's finished. */
 type ShotAnalysisStatus =
-  | { status: 'pending' }
-  | { status: 'analyzing' }
   | { status: 'done'; foundCount?: number }
-  | { status: 'error' };
+  | { status: 'failed' };
 
 interface ShelfState {
   view: ShelfView;
@@ -154,9 +147,6 @@ interface ShelfState {
   // Only populated for OWNED/DIFFERENT_VERSION sightings (the only ones with a real itemId
   // linking to the catalogue); see the mount-triggered fetch effect below.
   itemCovers: Record<number, string | null>;
-  analyzing: boolean;
-  analyzeProgress: AnalyzeProgress | null;
-  slowNotice: boolean;
   errorMsg: string | null;
   statusLog: StatusLogEntry[];
   logOpen: boolean;
@@ -182,16 +172,16 @@ type ShelfAction =
   | { type: 'ADD_UPLOADED_SHOTS'; shots: Shot[] }
   | { type: 'REMOVE_SHOT'; id: string }
   | { type: 'SET_SHOT_PHOTO_ID'; localId: string; photoId: number }
-  | { type: 'LOAD_SHOTS'; shots: Shot[]; analysis: Record<string, ShotAnalysisStatus> }
+  // One unified sync from GET /shelf/photos — dispatched both on mount and on every poll tick.
+  // Adds any not-yet-present shots (restored) AND refreshes shotAnalysis for every shot matching
+  // by photoId, whether it was just restored or was taken this session and has now finished
+  // processing server-side.
+  // status is undefined for a still-queued photo — it still needs to appear in the carousel,
+  // just with no shotAnalysis entry (renders as queued).
+  | { type: 'SYNC_SHELF_PHOTOS'; photos: { photoId: number; dataUrl: string; status?: ShotAnalysisStatus }[] }
   | { type: 'LOAD_RESULTS'; results: ThriftSighting[] }
-  | { type: 'SET_SHOT_STATUS'; localId: string; entry: ShotAnalysisStatus }
   | { type: 'SET_ITEM_COVER'; itemId: number; coverUrl: string | null }
-  | { type: 'START_ANALYZE'; total: number }
-  | { type: 'ANALYZE_PROGRESS'; current: number; results: ThriftSighting[] }
-  | { type: 'FINISH_ANALYZE' }
-  | { type: 'ANALYZE_ERROR'; errorMsg: string }
   | { type: 'CAPTURE_ERROR'; errorMsg: string }
-  | { type: 'SLOW_NOTICE' }
   | { type: 'LOG'; text: string }
   | { type: 'TOGGLE_LOG' }
   | { type: 'OPEN_LIGHTBOX'; index: number }
@@ -207,7 +197,7 @@ type ShelfAction =
 const initialShelfState: ShelfState = {
   view: 'TRIP', shots: [], cameraShots: [], results: [],
   shotAnalysis: {}, itemCovers: {},
-  analyzing: false, analyzeProgress: null, slowNotice: false, errorMsg: null,
+  errorMsg: null,
   statusLog: [], logOpen: false,
   lightboxIndex: null, coverLightboxUrl: null, selectedSightingId: null, selectedPhotoIndex: 0, flash: false,
   searchQuery: '', categoryFilter: 'ALL', sortBy: 'MATCH',
@@ -242,41 +232,30 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
       return { ...state, shots: state.shots.filter((s) => s.id !== action.id) };
     case 'SET_SHOT_PHOTO_ID':
       return { ...state, shots: state.shots.map((s) => (s.id === action.localId ? { ...s, photoId: action.photoId } : s)) };
-    case 'LOAD_SHOTS': {
-      // Dedupe against whatever's already in state by photoId — a fast remount could otherwise
-      // race this fetch against a still-in-flight persist call for the same photo.
-      const existingPhotoIds = new Set(state.shots.map((s) => s.photoId).filter((id): id is number => id != null));
-      const restored = action.shots.filter((s) => s.photoId == null || !existingPhotoIds.has(s.photoId));
-      const restoredIds = new Set(restored.map((s) => s.id));
-      const restoredAnalysis = Object.fromEntries(
-        Object.entries(action.analysis).filter(([id]) => restoredIds.has(id)),
+    case 'SYNC_SHELF_PHOTOS': {
+      const existingByPhotoId = new Map(
+        state.shots.filter((s) => s.photoId != null).map((s) => [s.photoId as number, s]),
       );
-      // Anything NOT in action.analysis genuinely hasn't been analyzed yet (server-tracked, not
-      // guessed) — left with no shotAnalysis entry so it renders as queued, not falsely 'done'.
-      return { ...state, shots: [...state.shots, ...restored], shotAnalysis: { ...state.shotAnalysis, ...restoredAnalysis } };
+      const newShots: Shot[] = [];
+      const analysisUpdates: Record<string, ShotAnalysisStatus> = {};
+      for (const p of action.photos) {
+        const existing = existingByPhotoId.get(p.photoId);
+        const localId = existing ? existing.id : `shelf-${p.photoId}`;
+        if (!existing) newShots.push({ id: localId, dataUrl: p.dataUrl, photoId: p.photoId });
+        if (p.status) analysisUpdates[localId] = p.status;
+      }
+      return {
+        ...state,
+        shots: [...state.shots, ...newShots],
+        shotAnalysis: { ...state.shotAnalysis, ...analysisUpdates },
+      };
     }
     case 'LOAD_RESULTS':
       return { ...state, results: mergeResults(state.results, action.results) };
-    case 'SET_SHOT_STATUS':
-      return { ...state, shotAnalysis: { ...state.shotAnalysis, [action.localId]: action.entry } };
     case 'SET_ITEM_COVER':
       return { ...state, itemCovers: { ...state.itemCovers, [action.itemId]: action.coverUrl } };
-    case 'START_ANALYZE':
-      return { ...state, analyzing: true, analyzeProgress: { current: 0, total: action.total }, errorMsg: null, slowNotice: false };
-    case 'ANALYZE_PROGRESS':
-      return {
-        ...state,
-        analyzeProgress: state.analyzeProgress ? { ...state.analyzeProgress, current: action.current } : null,
-        results: mergeResults(state.results, action.results),
-      };
-    case 'FINISH_ANALYZE':
-      return { ...state, analyzing: false, analyzeProgress: null, slowNotice: false };
-    case 'ANALYZE_ERROR':
-      return { ...state, analyzing: false, analyzeProgress: null, errorMsg: action.errorMsg };
     case 'CAPTURE_ERROR':
       return { ...state, errorMsg: action.errorMsg };
-    case 'SLOW_NOTICE':
-      return { ...state, slowNotice: true };
     case 'LOG':
       return { ...state, statusLog: [...state.statusLog, { id: crypto.randomUUID(), text: action.text }].slice(-STATUS_LOG_LIMIT) };
     case 'TOGGLE_LOG':
@@ -338,40 +317,14 @@ function fileToShot(file: File): Promise<Shot> {
   });
 }
 
-/** Produces a separate, vision-sized copy of an already-full-resolution shot — called right before
- * each analyze request rather than stored on the Shot itself, so a large batch of full-res shots
- * doesn't have to hold two base64 copies of every photo in memory at once. */
-function toVisionCopy(dataUrl: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onerror = () => reject(new Error('Failed to decode image'));
-    img.onload = () => {
-      let { width, height } = img;
-      if (width > VISION_ANALYZE_MAX_DIMENSION || height > VISION_ANALYZE_MAX_DIMENSION) {
-        const scale = VISION_ANALYZE_MAX_DIMENSION / Math.max(width, height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { reject(new Error('Canvas unavailable')); return; }
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1] ?? '');
-    };
-    img.src = dataUrl;
-  });
-}
-
-function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; collectionIds: number[] }) {
+function ShelfModePanel({ sessionId }: { sessionId: number }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const { ready: cameraReady, error: cameraError, start: startCamera, stop: stopCamera, captureFrame } = useCamera(videoRef);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [
     {
-      view, shots, cameraShots, results, shotAnalysis, itemCovers, analyzing, analyzeProgress, slowNotice, errorMsg,
+      view, shots, cameraShots, results, shotAnalysis, itemCovers, errorMsg,
       statusLog, logOpen, lightboxIndex, coverLightboxUrl, selectedSightingId, selectedPhotoIndex, flash,
       searchQuery, categoryFilter, sortBy,
     },
@@ -383,33 +336,45 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
   // etc.) — sightings and (now) shelf photos are both real DB rows, so a fresh mount can just
   // re-fetch them instead of starting from an empty reducer. Only an in-progress, not-yet-"Done"
   // camera batch (cameraShots) is still unrecoverable — see persistShots.
+  // The single source of truth for shot-analysis status — analysis itself runs entirely in the
+  // background on the server (see ShelfPhotoProcessingTask), continuing whether or not this page
+  // (or the app at all) is open, so this page's only job is to reflect whatever's true right now:
+  // once on mount, then on a fixed interval for as long as the trip page stays open. This is what
+  // makes "shoot a batch, lock the phone, walk the store floor, come back a few minutes later"
+  // actually work — results and per-shot badges are never something this page's own JS drove,
+  // just what the last poll observed.
   useEffect(() => {
-    apiClient.getThriftSightings(sessionId)
-      .then((res) => {
-        if (res.data.length > 0) {
+    let cancelled = false;
+
+    const poll = () => {
+      apiClient.getThriftShelfPhotos(sessionId)
+        .then((res) => {
+          if (cancelled || res.data.length === 0) return;
+          dispatch({
+            type: 'SYNC_SHELF_PHOTOS',
+            photos: res.data.map((p) => ({
+              photoId: p.id,
+              dataUrl: mediaUrl(p.url) ?? '',
+              status: p.analyzed
+                ? { status: 'done' as const, foundCount: p.foundCount ?? undefined }
+                : p.failed
+                  ? { status: 'failed' as const }
+                  : undefined,
+            })),
+          });
+        })
+        .catch(() => {});
+      apiClient.getThriftSightings(sessionId)
+        .then((res) => {
+          if (cancelled || res.data.length === 0) return;
           dispatch({ type: 'LOAD_RESULTS', results: res.data });
-          dispatch({ type: 'LOG', text: `Resumed trip — ${res.data.length} item${res.data.length !== 1 ? 's' : ''} found so far.` });
-        }
-      })
-      .catch(() => {});
-    apiClient.getThriftShelfPhotos(sessionId)
-      .then((res) => {
-        if (res.data.length === 0) return;
-        const shotsToLoad = res.data.map((p) => ({ id: `shelf-${p.id}`, dataUrl: mediaUrl(p.url) ?? '', photoId: p.id }));
-        // Server-tracked, not guessed — an unanalyzed photo gets no entry here at all (renders as
-        // queued), so a reload mid-batch shows exactly how much analysis is actually left.
-        const analysis = Object.fromEntries(
-          res.data
-            .filter((p) => p.analyzed)
-            .map((p) => [`shelf-${p.id}`, { status: 'done' as const, foundCount: p.foundCount ?? undefined }]),
-        );
-        dispatch({ type: 'LOAD_SHOTS', shots: shotsToLoad, analysis });
-        const unanalyzedCount = res.data.filter((p) => !p.analyzed).length;
-        if (unanalyzedCount > 0) {
-          dispatch({ type: 'LOG', text: `${unanalyzedCount} photo${unanalyzedCount !== 1 ? 's' : ''} from this trip ${unanalyzedCount !== 1 ? 'haven\'t' : 'hasn\'t'} been analyzed yet.` });
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+
+    poll();
+    const interval = setInterval(poll, POLL_INTERVAL_MS);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [sessionId]);
 
   // Camera only runs while the camera screen is actually open — no continuous getUserMedia the
@@ -436,94 +401,18 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results]);
 
-  // One shot's isolated attempt (with retry) — a failure here must not abort the rest of a batch,
-  // unlike the old single try/catch wrapping the whole loop, which meant one flaky photo silently
-  // stranded every photo after it with no explanation. `callApi` is whichever endpoint actually
-  // sends/re-sends this shot (see runAnalyze vs analyzeRemaining below).
-  const processShotWithRetry = async (
-    shot: Shot, index: number, total: number, callApi: () => Promise<{ data: ThriftSighting[] }>,
-  ): Promise<boolean> => {
-    dispatch({ type: 'SET_SHOT_STATUS', localId: shot.id, entry: { status: 'analyzing' } });
-    let lastError: unknown = null;
-    for (let attempt = 1; attempt <= ANALYZE_MAX_ATTEMPTS; attempt++) {
-      try {
-        const res = await withSlowNotice(callApi(), () => dispatch({ type: 'SLOW_NOTICE' }));
-        dispatch({ type: 'ANALYZE_PROGRESS', current: index + 1, results: res.data });
-        dispatch({ type: 'SET_SHOT_STATUS', localId: shot.id, entry: { status: 'done', foundCount: res.data.length } });
-        dispatch({
-          type: 'LOG',
-          text: `Photo ${index + 1} of ${total}: found ${res.data.length} item${res.data.length !== 1 ? 's' : ''}`,
-        });
-        return true;
-      } catch (e: unknown) {
-        lastError = e;
-        if (attempt < ANALYZE_MAX_ATTEMPTS) {
-          dispatch({ type: 'LOG', text: `Photo ${index + 1} of ${total}: attempt ${attempt} failed, retrying…` });
-        }
-      }
+  // Persists each shot the moment it's "committed" (camera "Done" or an upload completing) —
+  // deliberately not any earlier (e.g. the instant each shot is taken in-camera), so
+  // CANCEL_CAMERA's existing "discard this batch" semantics stay correct. That's this page's
+  // entire involvement in analysis now — actually analyzing is the background worker's job (see
+  // the poll effect above), not something triggered from here.
+  const persistShots = (newShots: Shot[]) => {
+    for (const shot of newShots) {
+      if (!shot.base64) continue;
+      apiClient.saveThriftShelfPhoto(sessionId, shot.base64)
+        .then((res) => dispatch({ type: 'SET_SHOT_PHOTO_ID', localId: shot.id, photoId: res.data.id }))
+        .catch((e: unknown) => console.warn('[shelf] failed to persist shot', apiError(e, 'unknown error')));
     }
-    const msg = apiError(lastError, 'Analysis failed');
-    dispatch({ type: 'SET_SHOT_STATUS', localId: shot.id, entry: { status: 'error' } });
-    dispatch({ type: 'LOG', text: `Photo ${index + 1} of ${total}: failed after ${ANALYZE_MAX_ATTEMPTS} attempts — ${msg}` });
-    return false;
-  };
-
-  // Sequential, one photo per request (rather than one batched call) specifically so the UI can
-  // show real "processed X of Y" progress — the backend has no progress-push mechanism (no
-  // SSE/WebSocket anywhere in this app), so per-photo requests are the only way the client ever
-  // learns how far a batch has actually gotten.
-  const runBatch = async (batch: Shot[], verb: string, callApiFor: (shot: Shot) => Promise<{ data: ThriftSighting[] }>) => {
-    if (batch.length === 0) return;
-    const total = batch.length;
-    dispatch({ type: 'START_ANALYZE', total });
-    dispatch({ type: 'LOG', text: `${verb} ${total} photo${total !== 1 ? 's' : ''} with AI Vision…` });
-    let failures = 0;
-    for (let i = 0; i < batch.length; i++) {
-      const ok = await processShotWithRetry(batch[i], i, total, () => callApiFor(batch[i]));
-      if (!ok) failures++;
-    }
-    dispatch({ type: 'FINISH_ANALYZE' });
-    dispatch({
-      type: 'LOG',
-      text: failures === 0
-        ? `Done — ${total} photo${total !== 1 ? 's' : ''} analyzed.`
-        : `Done — ${failures} of ${total} failed. Tap a failed photo's badge to retry it individually.`,
-    });
-    if (failures > 0) {
-      dispatch({ type: 'CAPTURE_ERROR', errorMsg: `${failures} photo${failures !== 1 ? 's' : ''} couldn't be analyzed — see the activity log.` });
-    }
-  };
-
-  const runAnalyze = (newShots: Shot[]) => runBatch(newShots, 'Analyzing', async (shot) => {
-    // Persist first if this shot hasn't been already (finishCamera/handleUpload never persist —
-    // see below — so the very first analyze attempt for a shot is also its first save). A
-    // failure here is soft: logged, analysis still proceeds, just without shelfPhotoId, so this
-    // one photo simply won't be resumable/progress-tracked if interrupted.
-    let photoId = shot.photoId;
-    if (photoId == null && shot.base64) {
-      try {
-        const saved = await apiClient.saveThriftShelfPhoto(sessionId, shot.base64);
-        photoId = saved.data.id;
-        dispatch({ type: 'SET_SHOT_PHOTO_ID', localId: shot.id, photoId });
-      } catch (e: unknown) {
-        console.warn('[shelf] failed to persist shot', apiError(e, 'unknown error'));
-      }
-    }
-    // A separate, smaller copy for the vision model — shot.base64/dataUrl themselves stay at full
-    // resolution (see toVisionCopy).
-    const visionBase64 = await toVisionCopy(shot.dataUrl);
-    return apiClient.analyzeShelf(
-      sessionId, [{ imageBase64: visionBase64, imageMimeType: 'image/jpeg', shelfPhotoId: photoId }], collectionIds,
-    );
-  });
-
-  // "Analyze remaining photos" — for shots restored from a reload that were never analyzed (or
-  // were interrupted mid-analysis). These have no local pixel data (see LOAD_SHOTS), so they're
-  // re-analyzed straight from storage server-side instead of re-uploading anything.
-  const unanalyzedShots = shots.filter((s) => !shotAnalysis[s.id] && s.photoId != null && !s.base64);
-  const analyzeRemaining = () => {
-    void runBatch(unanalyzedShots, 'Analyzing', (shot) =>
-      apiClient.analyzeStoredShelfPhoto(sessionId, shot.photoId!, collectionIds));
   };
 
   const shoot = () => {
@@ -550,15 +439,15 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     setTimeout(() => dispatch({ type: 'FLASH_OFF' }), 300);
   };
 
-  // "Done" — merge this camera session's shots into the trip's gallery and auto-analyze exactly
-  // that batch (which also persists each shot server-side — see runAnalyze). No manual Analyze
-  // button anywhere in this flow. Deliberately not persisted any earlier than this (e.g. the
-  // instant each shot is taken in-camera), so CANCEL_CAMERA's existing "discard this batch"
-  // semantics stay correct — a camera session the user backs out of was never meant to be saved.
+  // "Done" — merge this camera session's shots into the trip's gallery and persist them (the
+  // background worker picks up analysis on its own — see the poll effect above). Deliberately not
+  // persisted any earlier than this (e.g. the instant each shot is taken in-camera), so
+  // CANCEL_CAMERA's existing "discard this batch" semantics stay correct — a camera session the
+  // user backs out of was never meant to be saved.
   const finishCamera = () => {
-    const toAnalyze = cameraShots;
+    const toSave = cameraShots;
     dispatch({ type: 'FINISH_CAMERA' });
-    void runAnalyze(toAnalyze);
+    persistShots(toSave);
   };
 
   const handleUpload = async (fileList: FileList | null) => {
@@ -566,7 +455,7 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     try {
       const newShots = await Promise.all(Array.from(fileList).map(fileToShot));
       dispatch({ type: 'ADD_UPLOADED_SHOTS', shots: newShots });
-      void runAnalyze(newShots);
+      persistShots(newShots);
     } catch (e: unknown) {
       dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't read one of those files") });
     }
@@ -579,20 +468,16 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
     }
   };
 
-  // Re-runs analysis for exactly one failed shot — reuses runAnalyze with a single-shot batch
-  // rather than duplicating its retry/status-dispatch logic. Only possible for a shot taken this
-  // session (has base64) — a restored shot has none to re-send, so its badge isn't clickable.
-  const retryShot = (shot: Shot) => {
-    if (!shot.base64) return;
-    void runAnalyze([shot]);
-  };
-
   const downloadShot = (photo: { id: string | number; src: string }) => {
     const a = document.createElement('a');
     a.href = photo.src;
     a.download = `thrift-${photo.id}.jpg`;
     a.click();
   };
+
+  // No shotAnalysis entry = still queued server-side (or not yet persisted at all) — see the poll
+  // effect above for how entries get set.
+  const queuedCount = shots.filter((s) => !shotAnalysis[s.id]).length;
 
   const selectedSighting = results.find((r) => r.id === selectedSightingId) ?? null;
   const selectedPhoto = selectedSighting?.photos[selectedPhotoIndex] ?? null;
@@ -724,35 +609,32 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
         </div>
       )}
 
-      {/* Background-activity status — mirrors bulk-scan mode's collapsible status drawer. Always
-          shown once there's history to show (even after analyzing finishes) so the trip's
-          activity log stays reachable, not just visible mid-analyze. */}
-      {(analyzing || statusLog.length > 0) && (
+      {/* Background-activity status — reflects the server-side worker's own progress (see the
+          poll effect above), not anything this page drives. Shown whenever there's something
+          queued or history to show, so it stays reachable across a reload/come-back-later too. */}
+      {(queuedCount > 0 || statusLog.length > 0) && (
         <div className="mx-4 mb-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
           <button
             onClick={() => dispatch({ type: 'TOGGLE_LOG' })}
             className="w-full flex items-center gap-2 px-3 py-2.5 text-left"
           >
-            {analyzing && <Spinner size="sm" />}
+            {queuedCount > 0 && <Spinner size="sm" />}
             <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
-              {analyzing
-                ? slowNotice
-                  ? STILL_WORKING_MESSAGE
-                  : analyzeProgress
-                    ? `Processing ${Math.min(analyzeProgress.current + 1, analyzeProgress.total)} of ${analyzeProgress.total} images with AI Vision…`
-                    : 'Analysing photos…'
+              {queuedCount > 0
+                ? `AI Vision is working through your photos — ${shots.length - queuedCount} of ${shots.length} done…`
                 : (statusLog[statusLog.length - 1]?.text ?? 'Idle')}
             </span>
             {logOpen ? <ChevronUp size={16} className="text-gray-400 dark:text-gray-500 shrink-0" /> : <ChevronDown size={16} className="text-gray-400 dark:text-gray-500 shrink-0" />}
           </button>
           {/* A real progress bar rather than just text — this trip could easily have 200+ photos
               queued (e.g. a full shelf reorganization), where a bare spinner gives no sense of how
-              much is actually left. */}
-          {analyzing && analyzeProgress && (
+              much is actually left. Keeps moving even while this page is closed and reopened —
+              it's just reading shots.length/queuedCount, both derived from the server's own state. */}
+          {queuedCount > 0 && (
             <div className="h-1 bg-gray-100 dark:bg-gray-700">
               <div
                 className="h-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-300"
-                style={{ width: `${Math.min(100, Math.round((analyzeProgress.current / analyzeProgress.total) * 100))}%` }}
+                style={{ width: `${Math.round(((shots.length - queuedCount) / shots.length) * 100)}%` }}
               />
             </div>
           )}
@@ -773,20 +655,8 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
       {/* Photo carousel */}
       {shots.length > 0 && (
         <div className="px-4 pb-2">
-          <div className="flex items-center justify-between mb-2 gap-2">
-            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              {shots.length} photo{shots.length !== 1 ? 's' : ''} this trip
-            </span>
-            {/* Only ever non-empty for shots restored after a reload that were never analyzed (or
-                were interrupted mid-analysis) — see the unanalyzedShots filter above. */}
-            {!analyzing && unanalyzedShots.length > 0 && (
-              <button
-                onClick={analyzeRemaining}
-                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 shrink-0"
-              >
-                Analyze {unanalyzedShots.length} remaining photo{unanalyzedShots.length !== 1 ? 's' : ''}
-              </button>
-            )}
+          <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">
+            {shots.length} photo{shots.length !== 1 ? 's' : ''} this trip
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
             {shots.map((s, i) => {
@@ -803,14 +673,9 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                   >
                     <X size={11} strokeWidth={3} />
                   </button>
-                  {/* AI-vision status badge — no entry means not queued/analyzed yet (e.g. this
-                      shot is still mid-camera-batch, before "Done"). Clickable only in the error
-                      state, to retry that one photo without re-sending the whole batch. */}
-                  {analysis?.status === 'analyzing' && (
-                    <div title="Analyzing…" className="absolute -bottom-1.5 -right-1.5 bg-indigo-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
-                      <Loader2 size={11} className="animate-spin" />
-                    </div>
-                  )}
+                  {/* AI-vision status badge — purely a reflection of the last poll (see the poll
+                      effect above); no entry means still queued (including a shot not yet
+                      persisted at all, mid-camera-batch before "Done"). */}
                   {analysis?.status === 'done' && (analysis.foundCount ?? 0) > 0 && (
                     <div title={`${analysis.foundCount} item${analysis.foundCount !== 1 ? 's' : ''} found`} className="absolute -bottom-1.5 -right-1.5 bg-emerald-600 text-white rounded-full min-w-5 h-5 px-1 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900 text-[10px] font-bold">
                       {analysis.foundCount}
@@ -821,14 +686,10 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                       <Check size={11} strokeWidth={3} />
                     </div>
                   )}
-                  {analysis?.status === 'error' && (
-                    <button
-                      onClick={() => retryShot(s)}
-                      title="Analysis failed — tap to retry"
-                      className="absolute -bottom-1.5 -right-1.5 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900"
-                    >
+                  {analysis?.status === 'failed' && (
+                    <div title="AI Vision couldn't analyze this photo after several attempts" className="absolute -bottom-1.5 -right-1.5 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
                       <AlertTriangle size={11} />
-                    </button>
+                    </div>
                   )}
                   {!analysis && (
                     <div title="Queued for AI Vision" className="absolute -bottom-1.5 -right-1.5 bg-gray-300 dark:bg-gray-600 text-gray-600 dark:text-gray-300 rounded-full w-5 h-5 flex items-center justify-center border-2 border-gray-50 dark:border-gray-900">
@@ -842,7 +703,7 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
         </div>
       )}
 
-      {shots.length === 0 && !analyzing && (
+      {shots.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 text-center px-8 py-10 text-gray-400 dark:text-gray-500">
           <CameraIcon size={36} className="text-gray-300 dark:text-gray-600" />
           <p className="text-sm font-medium text-gray-600 dark:text-gray-400">No photos yet</p>
@@ -946,7 +807,14 @@ function ShelfModePanel({ sessionId, collectionIds }: { sessionId: number; colle
                     </button>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: OWNED_STATUS_COLOR[sighting.ownedStatus] }} />
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{sighting.title}</p>
+                      <p className="font-medium text-gray-900 dark:text-gray-100 truncate flex items-center gap-1">
+                        {sighting.wishlistMatch && (
+                          <span title={`On your wishlist: "${sighting.wishlistMatch}"`} className="shrink-0">
+                            <Star size={13} className="text-amber-500 fill-amber-500" />
+                          </span>
+                        )}
+                        <span className="truncate">{sighting.title}</span>
+                      </p>
                       {subtitle && <p className="text-xs text-gray-600 dark:text-gray-300 truncate">{subtitle}</p>}
                       <p className="text-xs text-gray-500 dark:text-gray-400">
                         {OWNED_STATUS_LABEL[sighting.ownedStatus]}

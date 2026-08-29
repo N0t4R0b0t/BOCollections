@@ -22,6 +22,8 @@ public class ThriftSightingResponse {
     private String publisher;
     private Integer releaseYear;
     private String genre;
+    /** The wishlist entry's own value string this sighting matched at creation time, or null. */
+    private String wishlistMatch;
     private OwnedStatus ownedStatus;
     private Long itemId;
     /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for

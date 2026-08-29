@@ -21,6 +21,10 @@ import java.time.LocalDateTime;
 @Builder
 public class ThriftShelfPhoto {
 
+    /** Shared by ShelfPhotoProcessingTask (stops retrying past this) and the API response's
+     * `failed` flag (attempts reached this with no success) — single source of truth for both. */
+    public static final int MAX_ANALYZE_ATTEMPTS = 3;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -41,6 +45,12 @@ public class ThriftShelfPhoto {
     // Null until analyzed=true; how many items AI vision found in this specific photo.
     @Column(name = "found_count")
     private Integer foundCount;
+
+    // Incremented on each failed background-analyze attempt (see ShelfPhotoProcessingTask) —
+    // bounds automatic retry so a persistently-failing photo doesn't block the queue forever.
+    @Column(name = "analyze_attempts", nullable = false)
+    @Builder.Default
+    private Integer analyzeAttempts = 0;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

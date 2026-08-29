@@ -21,6 +21,8 @@ export interface ThriftSighting {
   publisher?: string;
   releaseYear?: number;
   genre?: string;
+  /** The wishlist entry's own value string this sighting matched at creation time, or undefined. */
+  wishlistMatch?: string;
   ownedStatus: OwnedStatus;
   itemId?: number;
   /** Only set for a sighting with no itemId — looked up by title (e.g. TMDB poster art for
@@ -56,6 +58,8 @@ export interface ThriftShelfPhoto {
   url: string;
   analyzed: boolean;
   foundCount?: number;
+  /** Reached the background worker's max automatic-retry attempts without succeeding. */
+  failed: boolean;
   createdAt: string;
 }
 
