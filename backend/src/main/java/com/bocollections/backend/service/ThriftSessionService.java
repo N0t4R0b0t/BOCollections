@@ -690,10 +690,23 @@ public class ThriftSessionService {
     }
 
     /** Bulk version of retryShelfPhoto — reprocesses every shelf photo in a session, e.g. after a
-     * detection-quality fix ships and existing bounding boxes from an older run look wrong. */
+     * detection-quality fix ships and existing bounding boxes from an older run look wrong. Unlike
+     * a single-photo retry (which merges back into whatever's already there via recordSighting's
+     * normal by-title dedup), this drops every shelf-mode sighting first and starts clean — a
+     * single dense photo can plausibly detect 100+ items, and a vision model's per-call output
+     * isn't perfectly stable across repeated calls, so leaving old results in place while merging
+     * in new ones let the same shelf's sightings grow essentially without bound across repeated
+     * reprocesses (confirmed live: one 2-photo session reached 672 distinct titles after a handful
+     * of reprocess passes). Held-item-mode sightings are untouched — this button only concerns the
+     * shelf photos it sits next to. */
     @Transactional
     public void reprocessAllShelfPhotos(Long sessionId, Long userId) {
         findSessionOrThrow(sessionId, userId);
+        List<ThriftSighting> staleSightings = sightingRepository.findBySessionIdAndSourceMode(sessionId, ThriftSourceMode.SHELF);
+        List<Long> staleSightingIds = staleSightings.stream().map(ThriftSighting::getId).toList();
+        photoRepository.findBySightingIdIn(staleSightingIds).forEach(p -> storageService.delete(p.getStorageKey()));
+        sightingRepository.deleteAll(staleSightings); // cascades ThriftSightingPhoto rows via their own FK
+
         List<ThriftShelfPhoto> photos = shelfPhotoRepository.findBySessionIdOrderByCreatedAtAsc(sessionId);
         for (ThriftShelfPhoto photo : photos) {
             photo.setAnalyzed(false);

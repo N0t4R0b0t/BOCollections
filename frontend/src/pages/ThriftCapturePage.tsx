@@ -203,14 +203,6 @@ const initialShelfState: ShelfState = {
   searchQuery: '', categoryFilter: 'ALL', sortBy: 'MATCH',
 };
 
-/** Newly-touched sightings replace their prior entry (fresh score/photos) or get appended;
- * anything from an earlier analyze pass this session that wasn't touched again stays put. Always
- * re-sorted by matchScore desc so each new analyze pass naturally re-ranks the combined list. */
-function mergeResults(existing: ThriftSighting[], incoming: ThriftSighting[]): ThriftSighting[] {
-  const byId = new Map(existing.map((s) => [s.id, s]));
-  for (const s of incoming) byId.set(s.id, s);
-  return [...byId.values()].sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
-}
 
 function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
   switch (action.type) {
@@ -260,7 +252,11 @@ function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
       };
     }
     case 'LOAD_RESULTS':
-      return { ...state, results: mergeResults(state.results, action.results) };
+      // getThriftSightings always returns the session's complete, current sighting list (not a
+      // partial/incremental payload) — replace outright rather than merge-by-id, so a sighting
+      // that reprocessAllShelfPhotos dropped server-side actually disappears here too, instead of
+      // sticking around forever because a merge only ever adds/updates and never removes.
+      return { ...state, results: [...action.results].sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0)) };
     case 'SET_ITEM_COVER':
       return { ...state, itemCovers: { ...state.itemCovers, [action.itemId]: action.coverUrl } };
     case 'CAPTURE_ERROR':
@@ -375,7 +371,10 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
         .catch(() => {});
       apiClient.getThriftSightings(sessionId)
         .then((res) => {
-          if (cancelled || res.data.length === 0) return;
+          if (cancelled) return;
+          // No length guard here (unlike the shelf-photos poll above) — this always reflects the
+          // session's complete current list, including a drop to zero after reprocessAllShelfPhotos
+          // clears everything out to start over.
           dispatch({ type: 'LOAD_RESULTS', results: res.data });
         })
         .catch(() => {});
@@ -496,6 +495,10 @@ function ShelfModePanel({ sessionId }: { sessionId: number }) {
     setReprocessingAll(true);
     try {
       await apiClient.reprocessAllThriftShelfPhotos(sessionId);
+      // The server just dropped every shelf-mode sighting for a clean re-run (held-item-mode
+      // sightings are untouched) — reflect that immediately instead of waiting up to
+      // POLL_INTERVAL_MS for the next poll to catch up.
+      dispatch({ type: 'LOAD_RESULTS', results: results.filter((r) => r.sourceMode !== 'SHELF') });
     } catch (e: unknown) {
       dispatch({ type: 'CAPTURE_ERROR', errorMsg: apiError(e, "Couldn't reprocess photos") });
     } finally {
