@@ -78,6 +78,18 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+// Fast offline harness for ShelfOcrService's segmentation+OCR pipeline — no Spring context, no
+// DB, no AI call, just Tesseract against a real photo on disk. See ShelfOcrHarness's own doc
+// comment and the "Shelf OCR: Accuracy & Detection-Rate Experimentation Plan".
+// Usage: ./gradlew ocrHarness -Pphoto=/path/to/photo.jpg [-Pcsv=/path/to/out.csv]
+tasks.register('ocrHarness', JavaExec) {
+    group = 'verification'
+    description = 'Run ShelfOcrService detection against a real photo, no Spring/DB/AI'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.bocollections.backend.service.ShelfOcrHarness'
+    args = [project.findProperty('photo') ?: '', project.findProperty('csv') ?: null].findAll { it }
+}
+
 bootRun {
     args = ["--spring.profiles.active=local"]
     standardOutput = System.out

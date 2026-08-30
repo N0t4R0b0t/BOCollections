@@ -122,36 +122,52 @@ public class ShelfOcrService {
     }
 
     public List<RawItem> identifyItems(byte[] imageBytes) {
-        ITesseract ocr = tesseract();
-        if (ocr == null) return List.of();
         try {
-            BufferedImage img = javax.imageio.ImageIO.read(new ByteArrayInputStream(imageBytes));
-            if (img == null) return List.of();
-
-            List<Candidate> candidates = new ArrayList<>(segmentImage(img, ocr));
-
-            // Second pass on a transposed copy — covers items arranged the other way (e.g. media
-            // stored flat in side-by-side stacks, spine text horizontal) without needing to first
-            // classify which orientation this particular photo is. transposeBack() maps each
-            // candidate's box back into the original image's coordinate space.
-            BufferedImage transposed = transpose(img);
-            for (Candidate c : segmentImage(transposed, ocr)) {
-                candidates.add(c.transposeBack());
-            }
-
-            candidates = dedupeOverlapping(candidates);
-            log.debug("Shelf OCR: {} confidently-read candidates after dedup", candidates.size());
-            if (candidates.isEmpty()) return List.of();
-
-            List<RawItem> items = candidates.stream()
-                    .map(c -> toBaseRawItem(c, img.getWidth(), img.getHeight()))
-                    .collect(Collectors.toCollection(ArrayList::new));
-            enrichWithAi(items, candidates);
-            return items;
+            Detection detection = detectItems(imageBytes);
+            if (detection.items().isEmpty()) return List.of();
+            enrichWithAi(detection.items(), detection.candidates());
+            return detection.items();
         } catch (Exception e) {
             log.warn("Shelf OCR pipeline failed: {}", e.getMessage(), e);
             return List.of();
         }
+    }
+
+    /** Segmentation + OCR only, no AI call — split out from {@link #identifyItems} so a fast
+     * offline harness (see build.gradle's {@code ocrHarness} task) can exercise the real,
+     * deterministic detection pipeline against a photo on disk without booting Spring, hitting a
+     * database, or making a network call. Titles here are already final (OCR-only, per this
+     * class's own design); only category/format/artist enrichment is skipped. */
+    Detection detectItems(byte[] imageBytes) throws java.io.IOException {
+        ITesseract ocr = tesseract();
+        if (ocr == null) return Detection.EMPTY;
+
+        BufferedImage img = javax.imageio.ImageIO.read(new ByteArrayInputStream(imageBytes));
+        if (img == null) return Detection.EMPTY;
+
+        List<Candidate> candidates = new ArrayList<>(segmentImage(img, ocr));
+
+        // Second pass on a transposed copy — covers items arranged the other way (e.g. media
+        // stored flat in side-by-side stacks, spine text horizontal) without needing to first
+        // classify which orientation this particular photo is. transposeBack() maps each
+        // candidate's box back into the original image's coordinate space.
+        BufferedImage transposed = transpose(img);
+        for (Candidate c : segmentImage(transposed, ocr)) {
+            candidates.add(c.transposeBack());
+        }
+
+        candidates = dedupeOverlapping(candidates);
+        log.debug("Shelf OCR: {} confidently-read candidates after dedup", candidates.size());
+        if (candidates.isEmpty()) return Detection.EMPTY;
+
+        List<RawItem> items = candidates.stream()
+                .map(c -> toBaseRawItem(c, img.getWidth(), img.getHeight()))
+                .collect(Collectors.toCollection(ArrayList::new));
+        return new Detection(items, candidates);
+    }
+
+    record Detection(List<RawItem> items, List<Candidate> candidates) {
+        static final Detection EMPTY = new Detection(List.of(), List.of());
     }
 
     // --- Segmentation ---
@@ -268,12 +284,15 @@ public class ShelfOcrService {
         return boundaries;
     }
 
-    // Confirmed live against a real high-res photo: 1.5 was too conservative and merged runs of
-    // 3-5 real adjacent items (each ~80-100px) into single ~300-400px candidates, producing
-    // garbled multi-item OCR text. 0.75 recovers individual items cleanly on that photo
-    // (consistently ~80-100px widths) while still producing sensible, non-noisy widths on a
-    // second, very different real photo (a lower-resolution standing shelf).
-    private static final double COLUMN_GRADIENT_MULTIPLIER = 0.75;
+    // Confirmed live, ground-truthed against a real photo's leftmost column (33 real items):
+    // 1.5 merged runs of items into oversized candidates; 0.75 was still too conservative in that
+    // specific column (only found 6/33 items, none cleanly readable — same photo's other regions
+    // did fine at 0.75, so this varies by local contrast, not just resolution). 0.3 found 9/33 in
+    // that column, including one genuinely recognizable hit ("Love Actually / Notting Hill") that
+    // 0.75 missed entirely. Also tried tightening MIN_CANDIDATE_FRACTION alongside this (0.02 ->
+    // 0.01) hoping for more recall, but that started slicing individual words into sub-fragments
+    // with no recall gain — reverted, kept at 0.02.
+    private static final double COLUMN_GRADIENT_MULTIPLIER = 0.3;
 
     private double adaptiveThreshold(double[] gradient) {
         long sum = 0, sumSq = 0;
