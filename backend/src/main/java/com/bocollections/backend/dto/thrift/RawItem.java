@@ -5,9 +5,7 @@ import com.bocollections.backend.entity.MediaCategory;
 
 /**
  * One detected item before catalogue cross-referencing (ownership/taste-profile scoring) turns
- * it into a {@link ThriftItem}. Produced by {@code ShelfOcrService} — a shared type since it's
- * now a contract between that class and {@code ThriftService.scan()}, not an internal detail of
- * either one.
+ * it into a {@link ThriftItem}. Produced by {@code ThriftService.identifyItems()}.
  */
 public record RawItem(
         String title,

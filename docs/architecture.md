@@ -14,7 +14,7 @@ flowchart TB
 
     subgraph server["Backend — Spring Boot 4 (Java 21)"]
         api["REST API<br/>:8080/api"]
-        vision["Vision layer<br/>Ollama / Gemini, failover-ordered"]
+        vision["Vision layer<br/>Ollama / Gemini / Anthropic, failover-ordered"]
         lookup["Barcode lookup waterfall<br/>Open Library · Discogs · MusicBrainz · TMDB · IGDB"]
         storage["Storage abstraction<br/>local disk or S3"]
         sched["Scheduled backup task"]
@@ -31,6 +31,7 @@ flowchart TB
     subgraph external["External services"]
         ollama["Ollama<br/>(self-hosted vision model)"]
         gemini["Gemini API"]
+        anthropic["Anthropic API<br/>(Claude — shelf-mode detection)"]
         metadata["Open Library · Discogs ·<br/>MusicBrainz · TMDB · IGDB ·<br/>eBay · TheGamesDB"]
     end
 
@@ -44,6 +45,7 @@ flowchart TB
     api --> mq
     vision --> ollama
     vision --> gemini
+    vision --> anthropic
     lookup --> metadata
     storage --> disk
     sched --> pg

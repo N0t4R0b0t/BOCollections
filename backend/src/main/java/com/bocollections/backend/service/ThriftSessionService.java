@@ -544,9 +544,8 @@ public class ThriftSessionService {
         }
 
         ThriftScanRequest scanReq = new ThriftScanRequest();
-        // Full resolution, unmodified — ShelfOcrService's OCR pass benefits directly from more
-        // pixels of small spine text, unlike the old whole-image vision-LLM call this replaced
-        // (which had its own copy downscaled here, since it didn't need the extra detail).
+        // Full resolution, unmodified — Claude reads small spine text far more reliably at full
+        // detail than a downscaled copy.
         scanReq.setImageBase64(imageBase64);
         scanReq.setImageMimeType("image/jpeg");
         scanReq.setCollectionIds(collectionIds != null ? collectionIds : List.of());

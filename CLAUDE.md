@@ -114,50 +114,60 @@ Default model: `llava-phi3` (change via `VISION_MODEL` env var or `app.vision.mo
 Other options pulled: `llava:7b`, `moondream`.
 
 `app.vision.endpoints` is a list of vision backends, tried in order (first success wins).
-Each entry sets `provider: ollama` (default) or `provider: gemini`; Ollama entries use
-`base-url`, Gemini entries use `api-key` (typically `${GEMINI_API_KEY}`). Mark one entry
-`primary: true` to try it first regardless of list position — useful for running both
-providers with Gemini (or Ollama) as the preferred one and the other as failover.
-`VisualScanService` builds both `OllamaChatModel` and `GoogleGenAiChatModel` manually
-(not via Spring AI autoconfiguration) — see `buildChatModel()`.
+Each entry sets `provider: ollama` (default), `provider: gemini`, or `provider: anthropic`.
+Ollama entries use `base-url`; Gemini and Anthropic entries use `api-key` (typically
+`${GEMINI_API_KEY}` / `${ANTHROPIC_API_KEY}`). Mark one entry `primary: true` to try it first
+regardless of list position — useful for running multiple providers with one preferred and the
+rest as failover. `only-for-tasks: [SHELF_DETECT]` (any subset of `VisionTask`, default is every
+task) scopes an endpoint to specific tasks — lets a paid endpoint like Claude, needed specifically
+for shelf-mode's dense-photo accuracy, stay out of the failover chain for VERIFY/EXTRACT
+(single-item scan mode), where a free Gemini/Ollama endpoint works fine. `VisualScanService`
+builds `OllamaChatModel`, `GoogleGenAiChatModel`, and
+`AnthropicChatModel` all manually (not via Spring AI autoconfiguration) — see `buildChatModel()`.
+Anthropic needs an explicit client-level `.timeout(...)` set at construction time in
+`buildAnthropicChatModel()` (not overridable per-call) — its SDK default of 60s is too short for
+a dense `SHELF_DETECT` response; `VisualScanService.READ_TIMEOUT` (180s) covers both Ollama's
+`RestClient` and Anthropic's client for this reason.
 
 The `VisualScanService.extractJson()` helper strips prose that small vision models
 wrap around JSON despite being asked for raw output. Don't remove it.
 
-### Shelf-mode item detection: OCR, not a vision-LLM call
+### Shelf-mode item detection: Claude, with a drawn reference grid for position
 
-`ShelfOcrService` — **not** a vision-LLM call — detects items in a shelf photo. Confirmed live
-against real photos: every vision-capable model tried (Gemini 2.5 Flash, `qwen2.5vl:7b`,
-`minicpm-v`, `llava:7b`, `gemma3:12b`) either pads invented items into blank shelf space or
-fabricates entirely unrelated titles once a photo has more than a few dozen items — a capability
-ceiling for whole-image multi-item detection, not a prompt-tuning problem. `llama3.2-vision:11b`
-can't be used at all: Ollama's newer llama.cpp-based engine dropped the `mllama` architecture
-(confirmed via upstream GitHub issue), and no version fixes this — don't try upgrading Ollama to
-"fix" it.
+`ThriftService.identifyItems()` (`VisionTask.SHELF_DETECT`) sends the whole shelf photo to a
+single vision-LLM call — deliberately Claude specifically, not whichever endpoint happens to be
+first. Confirmed live against real dense shelf photos: every other vision-capable model tried
+(Gemini 2.5/3.5/3.7 Flash, `qwen2.5vl:7b`, `minicpm-v`, `llava:7b`, `gemma3:12b`) either pads
+invented items into blank shelf space or fabricates entirely unrelated titles once a photo has
+more than a few dozen items — a capability ceiling for whole-image multi-item detection, not a
+prompt-tuning problem. Claude doesn't show this failure mode and correctly declines to guess on a
+genuinely unreadable spine instead of inventing one. (An earlier CV-segmentation + Tesseract-OCR
+pipeline was built specifically to route around this hallucination problem without a whole-image
+vision-LLM call at all — see git history around `ShelfOcrService` if reviving that approach ever
+becomes relevant — but it was fully replaced once direct testing showed Claude alone doesn't have
+the hallucination problem the OCR pipeline existed to avoid.)
 
-Pipeline: CV segmentation (pixel-variance row/column banding, reusing the same "blank region"
-signal elsewhere in this app) finds candidate item boxes on the photo's full stored resolution,
-tried in both orientations (a second pass on a transposed copy) since real photos aren't always
-shot with items standing in a row — media stored flat in side-by-side stacks (spine text
-horizontal) needs the perpendicular split. Each candidate is OCR'd (Tesseract via Tess4J — the
-project's first native/JNA dependency, needs `tesseract-ocr`/`tesseract-ocr-eng` installed) at
-0°/±90°, upscaled first if small (a browser video-feed capture can be as low as 576x1024, making
-a spine crop unreadably small otherwise). Only a single **text-only** AI call
-(`VisionTask.OCR_INTERPRET`, empty media list, still goes through the same multi-endpoint
-failover) turns surviving OCR text into structured items — confined to interpreting text that's
-definitely really there, so it can't hallucinate a title with no textual basis.
+Response format is plain tab-separated lines, not JSON — confirmed live that Anthropic bills by
+tokens actually generated regardless of `maxTokens`, and JSON's repeated field names/braces per
+item are pure overhead against that bill on a 100+ item response. `ANTHROPIC_MAX_TOKENS` (16384)
+is sized off a real dense-shelf response that hit the previous 8192 cap mid-list.
 
-That said, the interpretation call is still AI, and a weak Ollama model doing structured
-extraction over noisy OCR text is meaningfully less reliable than Gemini at it — confirmed live:
-batching candidates (`INTERPRET_BATCH_SIZE = 15`, not all ~80-180 at once) was necessary just to
-stop `qwen2.5vl:7b` from collapsing into echoing the prompt's own JSON example back verbatim, and
-even with batching, real runs against the same photo have produced good real titles on one pass
-and only garbage on the next, purely from model non-determinism. `looksLikeRealText()` (a letter-
-run/ratio heuristic) filters obvious symbol-noise OCR output before it reaches the AI call, and
-a second copy of the same check filters the AI's returned titles too — neither catches
-plausible-looking letter garbage a weak model sometimes passes through unchanged despite being
-told to omit unidentifiable entries. This is a known, unresolved gap on Ollama-only setups, not
-something a future prompt tweak alone is likely to fully close.
+Position is reported as a **grid cell + within-cell offset**, not a raw global x/y fraction.
+`ThriftService.drawGridOverlay()` draws an actual lettered/numbered reference grid onto a copy of
+the photo before sending it (gridlines over the photo content, column letters/row numbers in
+added margin strips so labels never sit on top of a spine) — the original stored photo is never
+modified. Confirmed live that asking for a continuous 0-1 global coordinate works for the first
+few items but drifts badly deep into a 100+ item enumeration (e.g. items reported a full
+shelf-row off from their real position, while the *titles* stayed accurate the whole way
+through — the failure is specifically in computing a global position from scratch after a long
+list, not in reading the photo). Reporting a grid cell instead turns that into "read the nearest
+grid label", the same kind of literal-text-reading task Claude is otherwise reliably accurate at;
+`ThriftService.cellToGlobalCenter()` does the cell+offset → global-fraction arithmetic
+deterministically on the backend, so Claude never has to compute the final percentage itself.
+
+`ThriftResultOverlay` (frontend) marks each detected item with a circle around its general area
+rather than an arrow pointing at an exact spot — deliberately imprecise, since a detected
+position is an estimate and an arrow tip implies more precision than that.
 
 ## Performance notes
 

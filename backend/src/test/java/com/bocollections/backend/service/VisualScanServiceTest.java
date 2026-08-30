@@ -1,6 +1,7 @@
 package com.bocollections.backend.service;
 
 import com.bocollections.backend.config.VisionProperties;
+import com.bocollections.backend.config.VisionTask;
 import com.bocollections.backend.config.VisionProvider;
 import com.bocollections.backend.dto.ExtractResponse;
 import com.bocollections.backend.entity.MediaCategory;
@@ -153,5 +154,24 @@ class VisualScanServiceTest {
         var options = (GoogleGenAiChatOptions) VisualScanService.buildOptions(VisionProvider.GEMINI, "gemini-2.0-flash");
 
         assertThat(options.getModel()).isEqualTo("gemini-2.0-flash");
+    }
+
+    @Test
+    void endpoint_eligibleFor_defaultsToEveryTask() {
+        var config = new VisionProperties.Endpoint();
+
+        assertThat(config.eligibleFor(VisionTask.VERIFY)).isTrue();
+        assertThat(config.eligibleFor(VisionTask.EXTRACT)).isTrue();
+        assertThat(config.eligibleFor(VisionTask.SHELF_DETECT)).isTrue();
+    }
+
+    @Test
+    void endpoint_eligibleFor_restrictsToOnlyForTasksWhenSet() {
+        var config = new VisionProperties.Endpoint();
+        config.setOnlyForTasks(List.of(VisionTask.SHELF_DETECT));
+
+        assertThat(config.eligibleFor(VisionTask.SHELF_DETECT)).isTrue();
+        assertThat(config.eligibleFor(VisionTask.VERIFY)).isFalse();
+        assertThat(config.eligibleFor(VisionTask.EXTRACT)).isFalse();
     }
 }

@@ -11,6 +11,8 @@ import com.google.genai.Client;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.anthropic.AnthropicChatModel;
+import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -41,7 +43,14 @@ import java.util.List;
 public class VisualScanService {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(45);
+    // Confirmed live (2026-08-30) that a dense-shelf SHELF_DETECT response (100+ items, up to
+    // ANTHROPIC_MAX_TOKENS) can take well over a minute to generate — a 45s Ollama read timeout
+    // and Anthropic's own 60s SDK default both fired mid-generation ("stream was reset: CANCEL"
+    // from Anthropic, "Read timed out" from Ollama), failing every endpoint and returning zero
+    // items with no real error surfaced to the user. Applies to every vision call, not just
+    // SHELF_DETECT — harmless for fast calls, since it only changes how long a genuine failure
+    // takes to be detected, not anything about a successful response.
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(180);
 
     private final VisionProperties visionProperties;
     private final ObjectMapper objectMapper;
@@ -60,9 +69,6 @@ public class VisualScanService {
     @Value("${app.vision.extract-model}")
     private String legacyExtractModel;
 
-    @Value("${app.vision.ocr-interpret-model}")
-    private String legacyOcrInterpretModel;
-
     private List<ResolvedEndpoint> resolvedEndpoints;
 
     record ResolvedEndpoint(String name, ChatModel chatModel, VisionProperties.Endpoint config) {}
@@ -77,7 +83,6 @@ public class VisualScanService {
             legacy.setModel(legacyModel);
             legacy.setVerifyModel(legacyVerifyModel);
             legacy.setExtractModel(legacyExtractModel);
-            legacy.setOcrInterpretModel(legacyOcrInterpretModel);
             configured = List.of(legacy);
         }
         List<ResolvedEndpoint> resolved = configured.stream()
@@ -101,6 +106,7 @@ public class VisualScanService {
         return switch (endpoint.getProvider()) {
             case OLLAMA -> buildOllamaChatModel(endpoint.getBaseUrl());
             case GEMINI -> buildGeminiChatModel(endpoint.getApiKey(), endpoint.getModel());
+            case ANTHROPIC -> buildAnthropicChatModel(endpoint.getApiKey(), endpoint.getModel());
         };
     }
 
@@ -119,6 +125,24 @@ public class VisualScanService {
         var genAiClient = Client.builder().apiKey(apiKey).build();
         var defaultOptions = GoogleGenAiChatOptions.builder().model(defaultModel).build();
         return GoogleGenAiChatModel.builder().genAiClient(genAiClient).defaultOptions(defaultOptions).build();
+    }
+
+    // Confirmed live (2026-08-30) that 8192 truncates mid-response on a real dense shelf photo
+    // (~50 of 130+ items before cutoff) — a SHELF_DETECT response enumerating 100+ items as
+    // structured JSON (title/bbox/category/format/confidence per item) runs far longer than a
+    // plain text list. Anthropic bills by tokens actually generated, not by this cap, so raising
+    // it doesn't cost more — it just avoids a truncated response forcing a wasted paid retry.
+    private static final int ANTHROPIC_MAX_TOKENS = 16384;
+
+    private ChatModel buildAnthropicChatModel(String apiKey, String defaultModel) {
+        // AnthropicSetup defaults to a 60s client-level timeout when none is set — confirmed live
+        // that's too short for a dense SHELF_DETECT generation at ANTHROPIC_MAX_TOKENS (see
+        // READ_TIMEOUT's comment). This is a socket-level timeout baked into the OkHttp client at
+        // construction time, not something a per-call ChatOptions override can change afterwards —
+        // has to be set here, when the client itself is built.
+        var defaultOptions = AnthropicChatOptions.builder()
+                .apiKey(apiKey).model(defaultModel).maxTokens(ANTHROPIC_MAX_TOKENS).timeout(READ_TIMEOUT).build();
+        return AnthropicChatModel.builder().options(defaultOptions).build();
     }
 
     /**
@@ -270,11 +294,27 @@ public class VisualScanService {
 
         StringBuilder failures = new StringBuilder();
         for (ResolvedEndpoint endpoint : resolvedEndpoints) {
+            if (!endpoint.config().eligibleFor(task)) continue;
             String model = endpoint.config().modelFor(task);
             try {
                 var response = endpoint.chatModel().call(
                         new Prompt(List.of(message), buildOptions(endpoint.config().getProvider(), model)));
-                return response.getResult().getOutput().getText();
+                // getResult() is just generations.get(0) — confirmed live that Anthropic can return
+                // multiple generations for one call (e.g. an empty leading one ahead of the real
+                // content), so picking index 0 alone silently discarded a real, non-empty response.
+                // Concatenating every generation's text is safe for single-generation providers too.
+                String text = response.getResults().stream()
+                        .map(g -> g.getOutput().getText())
+                        .filter(t -> t != null && !t.isEmpty())
+                        .reduce("", String::concat);
+                if (text.isBlank()) {
+                    String finishReason = response.getResult() != null && response.getResult().getMetadata() != null
+                            ? response.getResult().getMetadata().getFinishReason() : null;
+                    log.warn("Vision call to endpoint '{}' (model {}) for {} task returned blank text — "
+                                    + "{} generation(s), first finishReason={}",
+                            endpoint.name(), model, task, response.getResults().size(), finishReason);
+                }
+                return text;
             } catch (Exception e) {
                 // e.getMessage() alone is often a useless top-level wrapper (Spring AI's Google
                 // GenAI client throws a generic "Failed to generate content" with the actual
@@ -287,6 +327,10 @@ public class VisualScanService {
                         endpoint.name(), model, task, e.getMessage(), rootCause, e);
                 failures.append(endpoint.name()).append(": ").append(rootCause).append("; ");
             }
+        }
+        if (failures.isEmpty()) {
+            throw new VisionUnavailableException(
+                    "No vision endpoint is configured for " + task + " task (check onlyForTasks)");
         }
         throw new VisionUnavailableException("All vision endpoints failed — " + failures);
     }
@@ -309,6 +353,7 @@ public class VisualScanService {
                     .numCtx(8192)
                     .build();
             case GEMINI -> GoogleGenAiChatOptions.builder().model(model).build();
+            case ANTHROPIC -> AnthropicChatOptions.builder().model(model).maxTokens(ANTHROPIC_MAX_TOKENS).build();
         };
     }
 

@@ -21,6 +21,7 @@ dependencies {
     implementation platform("org.springframework.ai:spring-ai-bom:2.0.0-M4")
     implementation 'org.springframework.ai:spring-ai-starter-model-google-genai'
     implementation 'org.springframework.ai:spring-ai-starter-model-ollama'
+    implementation 'org.springframework.ai:spring-ai-starter-model-anthropic'
 
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
@@ -57,11 +58,6 @@ dependencies {
     implementation platform('software.amazon.awssdk:bom:2.29.52')
     implementation 'software.amazon.awssdk:s3'
 
-    // Shelf-mode item detection: OCR + CV spine segmentation instead of trusting a vision LLM to
-    // enumerate items — see ShelfOcrService. First native (JNA) dependency in this project; needs
-    // the tesseract-ocr system package + trained data (see app.ocr.tessdata-path).
-    implementation 'net.sourceforge.tess4j:tess4j:5.11.0'
-
     implementation('org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0') {
         exclude group: 'org.webjars', module: 'swagger-ui'
     }
@@ -78,17 +74,6 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-// Fast offline harness for ShelfOcrService's segmentation+OCR pipeline — no Spring context, no
-// DB, no AI call, just Tesseract against a real photo on disk. See ShelfOcrHarness's own doc
-// comment and the "Shelf OCR: Accuracy & Detection-Rate Experimentation Plan".
-// Usage: ./gradlew ocrHarness -Pphoto=/path/to/photo.jpg [-Pcsv=/path/to/out.csv]
-tasks.register('ocrHarness', JavaExec) {
-    group = 'verification'
-    description = 'Run ShelfOcrService detection against a real photo, no Spring/DB/AI'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.bocollections.backend.service.ShelfOcrHarness'
-    args = [project.findProperty('photo') ?: '', project.findProperty('csv') ?: null].findAll { it }
-}
 
 bootRun {
     args = ["--spring.profiles.active=local"]

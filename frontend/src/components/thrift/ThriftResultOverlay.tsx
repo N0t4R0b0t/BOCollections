@@ -18,79 +18,59 @@ export function ThriftResultOverlay({ imageDataUrl, items, selectedIndex, onSele
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(img, 0, 0, W, H);
 
+    // Line width and font size below are all sized in absolute canvas px. The canvas is set to
+    // the photo's full native resolution (often 3000-4000px for a phone photo) and then scaled
+    // down to fit its container via CSS object-contain — fixed absolute sizes tuned for a
+    // ~1200px-wide canvas would render as barely-visible slivers on a full-res photo. Scale every
+    // size by the canvas's actual width relative to that baseline so the on-screen (post-CSS-scale)
+    // appearance stays roughly constant regardless of the source photo's resolution.
+    const scale = Math.max(1, W / 700);
+
     items.forEach((item, i) => {
       const { x, y, w, h } = item.bbox;
       const color = OWNED_STATUS_COLOR[item.ownedStatus];
       const isSelected = i === selectedIndex;
 
-      // An arrow callout rather than a filled box — the whole point is to point AT the item
-      // without covering it up (a filled rect over a thin DVD spine hid the exact thing being
-      // located). Anchor the tail above the item when there's room, else below, so the arrow
-      // and its label chip both land in open space around the item instead of on top of it.
+      // A circled general area rather than an arrow pointing at an exact spot — detected
+      // positions are estimates, not pixel-precise, so an arrow tip promised more precision than
+      // the underlying data actually has. "The item is roughly in this circle" is honest about
+      // that and still enough for someone scanning the shelf to find it. A true circle (not an
+      // ellipse matching the box's aspect) reads more clearly as "somewhere in here" rather than
+      // implying a precise shape, and is sized off the box's larger dimension with generous
+      // padding so a somewhat-off detection still lands the true item inside it.
       const centerX = (x + w / 2) * W;
-      const roomAbove = y > 0.22;
-      const tailY = roomAbove ? (y - 0.12) * H : (y + h + 0.12) * H;
-      const tipY = roomAbove ? y * H - 6 : (y + h) * H + 6;
+      const centerY = (y + h / 2) * H;
+      const pad = 1.1;
+      const radius = Math.max((Math.max(w * W, h * H) / 2) * pad, 16 * scale);
 
       ctx.globalAlpha = 1;
       ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = isSelected ? 4 : 3;
-
+      ctx.lineWidth = (isSelected ? 5 : 3.5) * scale;
       ctx.beginPath();
-      ctx.moveTo(centerX, tailY);
-      ctx.lineTo(centerX, tipY);
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
       ctx.stroke();
 
-      const angle = Math.atan2(tipY - tailY, 0);
-      const headLen = isSelected ? 14 : 11;
-      ctx.beginPath();
-      ctx.moveTo(centerX, tipY);
-      ctx.lineTo(centerX - headLen * Math.cos(angle - Math.PI / 6), tipY - headLen * Math.sin(angle - Math.PI / 6));
-      ctx.lineTo(centerX - headLen * Math.cos(angle + Math.PI / 6), tipY - headLen * Math.sin(angle + Math.PI / 6));
-      ctx.closePath();
-      ctx.fill();
-
-      // Label chip at the tail end, clamped so it never runs off either edge of the canvas — and
-      // (separately) never overlaps the bbox itself. The two clamps can otherwise fight: sliding
-      // the chip inward to stay on-canvas (e.g. for an item near the left/right edge) had no check
-      // against where the bbox actually was, so a long title could slide the chip right back over
-      // the exact spine the arrow was pointing at.
+      // Label chip just below the circle, or above it when there's no room below, clamped so it
+      // never runs off either edge of the canvas.
       const label = item.title.length > 22 ? item.title.slice(0, 20) + '…' : item.title;
-      const fontSize = 14;
+      const fontSize = 14 * scale;
       ctx.font = `bold ${fontSize}px sans-serif`;
       const textW = ctx.measureText(label).width;
-      const chipH = fontSize + 10;
-      const chipW = textW + 12;
-      let chipX = Math.min(Math.max(centerX - textW / 2 - 6, 4), W - textW - 16);
-      const chipY = roomAbove ? tailY - chipH - 4 : tailY + 4;
-
-      const bboxLeft = x * W;
-      const bboxRight = (x + w) * W;
-      const bboxTop = y * H;
-      const bboxBottom = (y + h) * H;
-      const verticalOverlap = chipY < bboxBottom && chipY + chipH > bboxTop;
-      const horizontalOverlap = chipX < bboxRight && chipX + chipW > bboxLeft;
-      if (verticalOverlap && horizontalOverlap) {
-        // Push the chip to whichever side of the bbox has more clear room, re-clamped to the
-        // canvas edge — same fallback the edge-clamp above already uses, just measured from the
-        // bbox instead of from centerX.
-        const roomLeft = bboxLeft;
-        const roomRight = W - bboxRight;
-        chipX = roomRight >= roomLeft
-          ? Math.min(bboxRight + 6, W - chipW - 4)
-          : Math.max(bboxLeft - chipW - 6, 4);
-      }
+      const chipH = fontSize + 10 * scale;
+      const chipW = textW + 12 * scale;
+      const chipX = Math.min(Math.max(centerX - textW / 2 - 6 * scale, 4 * scale), W - chipW - 4 * scale);
+      const roomBelow = centerY + radius + chipH + 8 * scale < H;
+      const chipY = roomBelow ? centerY + radius + 4 * scale : centerY - radius - chipH - 4 * scale;
 
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.roundRect(chipX, chipY, chipW, chipH, 6);
+      ctx.roundRect(chipX, chipY, chipW, chipH, 6 * scale);
       ctx.fill();
 
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#fff';
-      ctx.fillText(label, chipX + 6, chipY + chipH - 7);
+      ctx.fillText(label, chipX + 6 * scale, chipY + chipH - 7 * scale);
     });
   }, [items, selectedIndex]);
 
@@ -121,10 +101,18 @@ export function ThriftResultOverlay({ imageDataUrl, items, selectedIndex, onSele
     const W = canvas.width;
     const H = canvas.height;
 
-    // Hit-test in reverse order so top-most (last drawn) wins
+    // Hit-test against the same padded circle that's actually drawn (see draw()), in reverse
+    // order so top-most (last drawn) wins.
+    const scale = Math.max(1, W / 700);
+    const pad = 2.2;
     for (let i = items.length - 1; i >= 0; i--) {
       const { x, y, w, h } = items[i].bbox;
-      if (cx >= x * W && cx <= (x + w) * W && cy >= y * H && cy <= (y + h) * H) {
+      const centerX = (x + w / 2) * W;
+      const centerY = (y + h / 2) * H;
+      const radius = Math.max((Math.max(w * W, h * H) / 2) * pad, 32 * scale);
+      const dx = cx - centerX;
+      const dy = cy - centerY;
+      if (dx * dx + dy * dy <= radius * radius) {
         onSelect(i);
         return;
       }
