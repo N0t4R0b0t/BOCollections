@@ -138,6 +138,15 @@ Owns: `exception/GlobalExceptionHandler.java`
   `ResponseEntityExceptionHandler`, or handle those exceptions explicitly, so each returns its
   proper 4xx with the existing error body shape. Unexpected exceptions stay 500 and are logged.
   B1 already maps `NoResourceFoundException` to 404. Found during B1.
+- Also from the B1 review:
+  - Behind the LXC's nginx, `getRemoteAddr()` is 127.0.0.1 for every client, so `/debug/log`'s
+    per-IP rate limit is shared by all users. Set `server.forward-headers-strategy: native` in
+    `application.yml` and confirm that nginx sends `X-Forwarded-For` and `X-Real-IP`
+    (read-only check of `install/`).
+  - Update `README.md` and `docs/deployment.md`: startup now fails without a real `JWT_SECRET`
+    of at least 32 bytes.
+- Owns additionally: `application.yml` (the forward-headers line only), `README.md`,
+  `docs/deployment.md`.
 - **Accept:** unit or MockMvc tests cover each mapped exception, and every existing test passes.
 
 ### Q5 · qa · blocked (P1, Q1): Playwright end-to-end golden paths (web)
