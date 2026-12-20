@@ -131,6 +131,15 @@ transaction
   surfaces with fetch joins or `@Transactional(readOnly = true)` service methods.
 - **Accept:** the full integration suite passes with open-in-view off.
 
+### B6 · backend · blocked (B1): Proper HTTP status for framework errors
+Owns: `exception/GlobalExceptionHandler.java`
+- The catch-all handler turns Spring MVC client errors into 500s. This covers unsupported
+  content type, unreadable body, wrong method, missing parameter and type mismatch. Extend
+  `ResponseEntityExceptionHandler`, or handle those exceptions explicitly, so each returns its
+  proper 4xx with the existing error body shape. Unexpected exceptions stay 500 and are logged.
+  B1 already maps `NoResourceFoundException` to 404. Found during B1.
+- **Accept:** unit or MockMvc tests cover each mapped exception, and every existing test passes.
+
 ### Q5 · qa · blocked (P1, Q1): Playwright end-to-end golden paths (web)
 Owns: `e2e/**` (new), plus a CI job in coordination with platform
 - Run against docker-compose infrastructure, the built backend jar and the Vite preview.
@@ -174,6 +183,9 @@ Owns: `service/ThriftSessionService.java` (783 lines), `service/ScanSessionServi
 Owns: `backend/build.gradle`, `backend/gradle.properties` (new)
 - Enable the Gradle configuration cache and build cache.
 - Add a JaCoCo report and have CI publish it, without a coverage gate for now.
+- `build.gradle` excludes `org.webjars:swagger-ui`, so `/swagger-ui/index.html` is broken even
+  under the `local` profile and only `/v3/api-docs` works (found during B1). Either restore the
+  webjar or drop the swagger-ui starter, and choose deliberately.
 - **Accept:** the second `./gradlew test` run is served from cache, and the report shows in CI.
 
 ### P4 · platform · ready: Align infrastructure versions
