@@ -3,7 +3,6 @@ package com.bocollections.backend.integration;
 import com.bocollections.backend.config.JwtProperties;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -111,16 +110,12 @@ class AuthFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @Disabled("BUG: JwtAuthenticationFilter never checks the 'type' claim, so a 7-day refresh token "
-            + "works as a bearer access token and bypasses the 1-hour access-token expiry")
     void refreshTokenIsNotAcceptedAsAccessToken() {
         AuthTokens user = registerUser();
         assertThat(getAs(user.refreshToken(), PROTECTED).getStatusCode().value()).isEqualTo(401);
     }
 
     @Test
-    @Disabled("BUG: AuthService.refresh never checks the 'type' claim, so an access token can be "
-            + "exchanged for a fresh refresh token, extending a leaked 1-hour token indefinitely")
     void accessTokenCannotBeUsedToRefresh() {
         AuthTokens user = registerUser();
         ResponseEntity<AuthTokens> refresh = post("/auth/refresh", Map.of("refreshToken", user.accessToken()));
