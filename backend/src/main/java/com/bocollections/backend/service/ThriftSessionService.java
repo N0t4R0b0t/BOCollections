@@ -721,6 +721,7 @@ public class ThriftSessionService {
     @Transactional(readOnly = true)
     public ExtractResponse reextractSighting(Long sessionId, Long sightingId, String hint, Long userId) {
         findSessionOrThrow(sessionId, userId);
+        findSightingOrThrow(sessionId, sightingId);
         List<ThriftSightingPhoto> photos = photoRepository.findBySightingId(sightingId);
         if (photos.isEmpty()) {
             return ExtractResponse.builder().visionAvailable(false).notes("No photos to analyse yet — add some first.").build();

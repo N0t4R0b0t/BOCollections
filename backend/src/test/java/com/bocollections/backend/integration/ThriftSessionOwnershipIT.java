@@ -2,7 +2,6 @@ package com.bocollections.backend.integration;
 
 import com.bocollections.backend.dto.ExtractResponse;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -80,13 +79,10 @@ class ThriftSessionOwnershipIT extends OwnershipTestSupport {
     }
 
     /**
-     * BUG: reextractSighting only checks that the session belongs to the caller, never that the
+     * Regression (B9): reextractSighting once only checked that the session belongs to the caller, never that the
      * sighting belongs to that session, so B can pass their own session id with A's sighting id
-     * and have A's photos run through the vision model and the result returned. Disabled until
-     * fixed in ThriftSessionService.reextractSighting (add findSightingOrThrow(sessionId, sightingId)).
+     * and have A's photos run through the vision model and the result returned.
      */
-
-    @Disabled("BUG: ThriftSessionService.reextractSighting does not verify the sighting belongs to the session (IDOR)")
     @Test
     void reextractSightingThroughOwnSessionDoesNotReadForeignSightingPhotos() {
         ThriftData a = createThriftData(registerUser());

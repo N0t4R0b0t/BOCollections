@@ -10,9 +10,8 @@ spring:
     exclude:
       - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
   jpa:
-    # Explicit so Boot stops logging its open-in-view warning on every start. true keeps the
-    # current behaviour; task B4 turns it off once lazy-loading outside transactions is fixed.
-    open-in-view: true
+    # Off: entities must not be lazy-loaded outside a service transaction (B4).
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
