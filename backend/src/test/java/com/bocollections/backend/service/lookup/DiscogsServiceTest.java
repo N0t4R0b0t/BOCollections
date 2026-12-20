@@ -107,9 +107,7 @@ class DiscogsServiceTest {
         assertThat(r.getExternalId()).isNull();
     }
 
-    // BUG candidate: the artist-only fallback hand-rolls JSON and only escapes backslash and quote,
-    // so an artist name containing a control character produces invalid JSON for the jsonb column.
-    @org.junit.jupiter.api.Disabled("BUG: DiscogsService.escapeJson (DiscogsService.java:~215) does not escape control characters; artist with newline yields invalid JSON metadata")
+    // The artist-only fallback must stay valid JSON even when the artist contains a control character.
     @Test
     void lookupByBarcode_fallbackMetadataIsAlwaysValidJson() throws Exception {
         when(responseSpec.body(String.class))
