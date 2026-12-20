@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.1'
     id 'io.spring.dependency-management' version '1.1.7'
+    id 'jacoco'
 }
 
 group = 'com.bocollections'
@@ -56,9 +57,8 @@ dependencies {
     implementation platform('software.amazon.awssdk:bom:2.61.4')
     implementation 'software.amazon.awssdk:s3'
 
-    implementation('org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0') {
-        exclude group: 'org.webjars', module: 'swagger-ui'
-    }
+    // Brings the swagger-ui webjar, so /swagger-ui/index.html works under the local profile.
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
@@ -90,6 +90,23 @@ def integrationTest = tasks.register('integrationTest', Test) {
 
 tasks.named('check') {
     dependsOn integrationTest
+    dependsOn tasks.named('jacocoTestReport')
+}
+
+// Coverage from both the unit and the Testcontainers integration runs, as HTML and XML.
+// No coverage gate: the report is informational only.
+tasks.named('jacocoTestReport') {
+    dependsOn tasks.named('test'), integrationTest
+    mustRunAfter tasks.named('test'), integrationTest
+    executionData.setFrom(files(
+        tasks.named('test').get().extensions.getByType(JacocoTaskExtension).destinationFile,
+        integrationTest.get().extensions.getByType(JacocoTaskExtension).destinationFile
+    ))
+    reports {
+        html.required = true
+        xml.required = true
+        csv.required = false
+    }
 }
 
 

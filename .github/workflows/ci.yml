@@ -44,6 +44,14 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: ./gradlew check --no-daemon
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: backend/build/reports/jacoco/
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
