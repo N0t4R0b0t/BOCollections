@@ -1,0 +1,79 @@
+name: CI
+
+# Backend tests plus frontend lint/build/test on every branch push and pull request.
+# release.yml also calls this workflow (workflow_call) before building anything, so a version
+# tag can never publish artifacts that skipped the tests.
+#
+# Tag pushes are left out of `push` on purpose: a v* tag already runs these jobs through
+# release.yml, and running them here as well would only duplicate the work.
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # In a workflow_call run, github.workflow is the caller's name ("Release"), so a release
+  # never shares a group with a branch CI run. Only superseded PR runs are cancelled.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend tests
+    # ubuntu-latest has Docker, which the Testcontainers integration tests rely on.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          # setup-java's built-in Gradle cache (keyed on the wrapper and *.gradle files).
+          # gradle/actions/setup-gradle@v6 is not used: its caching component is proprietary
+          # and using it means accepting Gradle's separate Terms of Use.
+          cache: gradle
+          cache-dependency-path: |
+            backend/*.gradle
+            backend/gradle/wrapper/gradle-wrapper.properties
+      - name: Run backend tests
+        working-directory: backend
+        run: ./gradlew test --no-daemon
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-reports
+          path: |
+            backend/build/reports/tests/
+            backend/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend lint, build and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Test
+        # No-op until the frontend has a "test" script; runs automatically once it does.
+        run: npm run test --if-present
