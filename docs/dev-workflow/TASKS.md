@@ -106,6 +106,19 @@ Owns: `@capacitor*` entries in `frontend/package.json`, `frontend/android/**`,
 
 ## Wave 2: after wave 1
 
+### B7 · backend · blocked (Q1) · HIGH PRIORITY: Enforce the JWT token type
+Owns: `config/JwtAuthenticationFilter.java`, `service/AuthService.java`, `util/JwtProvider.java`,
+and the two `@Disabled` tests in `integration/AuthFlowIT.java`
+- Found by Q1. Both bugs were confirmed with failing integration tests:
+  - `JwtAuthenticationFilter` never checks the `type` claim, so a 7-day refresh token works as
+    a bearer access token. That gets around the 1-hour access-token lifetime.
+  - `AuthService.refresh` never checks `type` either, so a leaked 1-hour access token can be
+    exchanged for a fresh refresh token and renewed indefinitely.
+- Accept only `type=access` in the filter, including the `?token=` route on `/media/**`, and
+  only `type=refresh` in refresh.
+- **Accept:** remove both `@Disabled` annotations in `AuthFlowIT` and see those tests pass.
+  `./gradlew test integrationTest` passes.
+
 ### Q2 · qa · blocked (Q1): Authorization regression suite
 Owns: `backend/src/test/**/integration/**`
 - For every user-owned resource (scan sessions and drafts, draft photos, thrift sessions,
