@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -38,10 +39,15 @@ public class SecurityConfiguration {
             .authorizeHttpRequests(authz -> authz
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
-                .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                // Only reachable when springdoc is enabled, which is the local profile alone
+                // (springdoc.*.enabled in application.yml). Elsewhere these paths are unmapped.
+                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 // Client-side boot/crash diagnostics need to work before login too — a black
                 // screen could happen pre-auth, and an auth failure there would just mask it.
-                .requestMatchers("/debug/**").permitAll()
+                // DebugController caps the body and rate limits per IP for that reason.
+                .requestMatchers(HttpMethod.POST, "/debug/log").permitAll()
+                // Registered only under the local profile (LocalApkController).
+                .requestMatchers(HttpMethod.GET, "/debug/local-apk").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex
