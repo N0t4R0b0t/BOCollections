@@ -144,6 +144,18 @@ transaction
   surfaces with fetch joins or `@Transactional(readOnly = true)` service methods.
 - **Accept:** the full integration suite passes with open-in-view off.
 
+### B9 · backend · HIGH PRIORITY: Thrift reextract leaks another user's photos
+Owns: `service/ThriftSessionService.java` (`reextractSighting`), plus the `@Disabled` test in
+`integration/ThriftSessionOwnershipIT.java`
+- Found by Q2. `reextractSighting` (around line 722) checks that the session belongs to the
+  caller but never checks that the sighting belongs to that session.
+- Exploit: user B calls
+  `POST /thrift-sessions/{B's session}/sightings/{A's sighting}/reextract` and gets the
+  vision-extracted contents of A's private photos.
+- Call `findSightingOrThrow(sessionId, sightingId)`, as `updateSighting` already does.
+- **Accept:** `reextractSightingThroughOwnSessionDoesNotReadForeignSightingPhotos` is enabled
+  and passes.
+
 ### B6 · backend · blocked (B1): Proper HTTP status for framework errors
 Owns: `exception/GlobalExceptionHandler.java`
 - The catch-all handler turns Spring MVC client errors into 500s. This covers unsupported
