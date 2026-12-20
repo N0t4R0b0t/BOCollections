@@ -56,10 +56,17 @@ class ThriftSessionServiceTest {
 
     @BeforeEach
     void setUp() {
+        ThriftSightingRecorder recorder = new ThriftSightingRecorder(
+                sightingRepository, photoRepository, thriftService, transactionManager, metadataLookupService,
+                new ObjectMapper(), storageService, wishlistItemRepository);
+        ThriftSightingViews views = new ThriftSightingViews(
+                sightingRepository, photoRepository, tasteProfileService, storageService);
+        ThriftShelfPhotoService shelfPhotoService = new ThriftShelfPhotoService(
+                sessionRepository, sightingRepository, photoRepository, shelfPhotoRepository, thriftService,
+                storageService, recorder, views);
         service = new ThriftSessionService(
                 sessionRepository, sightingRepository, photoRepository, shelfPhotoRepository, thriftService,
-                visualScanService, tasteProfileService, storageService, transactionManager, metadataLookupService,
-                new ObjectMapper(), wishlistItemRepository);
+                visualScanService, storageService, recorder, views, shelfPhotoService);
         lenient().when(thriftService.normalizeTitle(any())).thenAnswer(inv -> ((String) inv.getArgument(0)).toLowerCase());
         lenient().when(sightingRepository.save(any(ThriftSighting.class))).thenAnswer(inv -> inv.getArgument(0));
         // New sightings are inserted via a TransactionTemplate-wrapped saveAndFlush (see
