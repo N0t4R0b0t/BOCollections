@@ -68,8 +68,28 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Unit tests only: fast, and no Docker needed.
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+}
+
+// Testcontainers integration tests (@Tag("integration"), src/test/.../integration). They need
+// Docker and start Postgres, Redis and RabbitMQ containers. `check` (and so `build`) runs them.
+def integrationTest = tasks.register('integrationTest', Test) {
+    description = 'Runs the Testcontainers integration tests (needs Docker).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    shouldRunAfter tasks.named('test')
+}
+
+tasks.named('check') {
+    dependsOn integrationTest
 }
 
 
