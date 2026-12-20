@@ -109,11 +109,7 @@ describe('apiClient auth interceptors', () => {
     expect(localStorage.getItem('accessToken')).toBe('access-1');
   });
 
-  // BUG: the retried request goes back through the same interceptor with no "already retried"
-  // flag, so if the endpoint still answers 401 after a successful refresh, the client refreshes
-  // and retries again, indefinitely (here capped by the fake server giving in on the 5th try).
-  // Remove this `.fails` once the interceptor marks the retried config and refreshes at most once.
-  it.fails('BUG: refreshes at most once when the retried request is still unauthorized', async () => {
+  it('refreshes at most once when the retried request is still unauthorized', async () => {
     localStorage.setItem('accessToken', 'expired');
     localStorage.setItem('refreshToken', 'refresh-1');
     let attempts = 0;

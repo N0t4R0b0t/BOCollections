@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { isNativePlatform } from '../utils/platform';
 import { getServerUrl } from '../utils/serverUrl';
+import { AUTH_STORAGE_KEYS, clearAuthStorage } from '../utils/authStorage';
 import type { AuthResponse, AppSettings, Collection, CollectionEntry, CollectionExport, Item, ItemFacets, ItemFilters, MediaCategory, Page, UserSummary, WishlistItem, WishlistItemType } from '../types';
 import type { LookupResult, ScanVerifyResponse, ExtractResponse } from '../types/scan';
 import type { ThriftScanResponse } from '../types/thrift';
@@ -35,38 +36,59 @@ export function updateApiBaseUrl(): void {
 }
 
 http.interceptors.request.use((config) => {
-  const token = localStorage.getItem('accessToken');
+  const token = localStorage.getItem(AUTH_STORAGE_KEYS.accessToken);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
+// One in-flight refresh shared by every request that 401s at the same time, so concurrent
+// failures don't each spend (and rotate) the refresh token.
+let refreshInFlight: Promise<string> | null = null;
+
+function refreshAccessToken(refresh: string): Promise<string> {
+  refreshInFlight ??= (async () => {
+    try {
+      // Bare axios, not `http` — deliberately bypasses this same interceptor chain (a failed
+      // refresh must not recursively trigger another refresh attempt) and must still resolve
+      // against the real configured server (resolveBaseUrl(), not a hardcoded /api): on
+      // native there's no same-origin backend behind the WebView's fixed https://localhost,
+      // so a request with no baseURL at all silently went nowhere real, leaving every 401
+      // stuck retrying forever instead of ever reaching /login. Confirmed live on Android:
+      // an hour-old expired access token left every page spinning indefinitely.
+      const res = await axios.post(`${resolveBaseUrl()}/auth/refresh`, { refreshToken: refresh });
+      localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, res.data.accessToken);
+      localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, res.data.refreshToken);
+      return res.data.accessToken as string;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+function logoutAndRedirect(): void {
+  clearAuthStorage();
+  window.location.href = '/login';
+}
+
 http.interceptors.response.use(
   (r) => r,
   async (error) => {
-    if (error.response?.status === 401) {
-      const refresh = localStorage.getItem('refreshToken');
+    const config = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
+    if (error.response?.status === 401 && config && !config._retry) {
+      const refresh = localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken);
       if (refresh) {
+        config._retry = true; // refresh at most once per request
         try {
-          // Bare axios, not `http` — deliberately bypasses this same interceptor chain (a failed
-          // refresh must not recursively trigger another refresh attempt) and must still resolve
-          // against the real configured server (resolveBaseUrl(), not a hardcoded /api): on
-          // native there's no same-origin backend behind the WebView's fixed https://localhost,
-          // so a request with no baseURL at all silently went nowhere real, leaving every 401
-          // stuck retrying forever instead of ever reaching /login. Confirmed live on Android:
-          // an hour-old expired access token left every page spinning indefinitely.
-          const res = await axios.post(`${resolveBaseUrl()}/auth/refresh`, { refreshToken: refresh });
-          localStorage.setItem('accessToken', res.data.accessToken);
-          localStorage.setItem('refreshToken', res.data.refreshToken);
-          error.config.headers.Authorization = `Bearer ${res.data.accessToken}`;
-          return http(error.config);
+          const accessToken = await refreshAccessToken(refresh);
+          config.headers.Authorization = `Bearer ${accessToken}`;
         } catch {
-          localStorage.clear();
-          window.location.href = '/login';
+          logoutAndRedirect();
+          return Promise.reject(error);
         }
-      } else {
-        localStorage.clear();
-        window.location.href = '/login';
+        return http(config);
       }
+      logoutAndRedirect();
     }
     return Promise.reject(error);
   }
