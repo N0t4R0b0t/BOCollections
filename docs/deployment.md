@@ -17,6 +17,31 @@ Local dev exists to iterate fast against real infrastructure (no mocks — see t
 single unprivileged Debian 13 container with everything installed natively is lighter and simpler
 to operate than nesting a container runtime inside a container.
 
+### Service versions
+
+Dev (`docker-compose.yml`), tests (`TestcontainersConfiguration`) and the LXC run the same majors.
+The LXC gets its versions as follows:
+
+| Service | LXC (Debian 13) | Dev and tests | Source on the LXC |
+|---|---|---|---|
+| PostgreSQL | 15.x | `postgres:15-alpine` | `install/bocollections-install.sh` pins `PG_VERSION="15"`; the framework installs it from the PGDG repo |
+| Redis | 8.0.x | `redis:8.0-alpine` | Debian `redis-server` package |
+| RabbitMQ | 4.0.x | `rabbitmq:4.0-management-alpine` | Debian `rabbitmq-server` package |
+
+Postgres stays on 15 because the installer pins it. Redis and RabbitMQ moved to the LXC majors.
+
+**Existing dev volumes.** Redis 8 reads Redis 7 data files, so `redisdata` needs no action. The
+RabbitMQ 4.0 image needs a RabbitMQ 3.13 or newer data directory, so if `rabbitmqdata` was created
+by an older 3.x image, recreate it. Recreating drops queued messages and the dev user, and the
+image recreates the user from `RABBITMQ_DEFAULT_USER` on first start:
+
+```bash
+docker compose stop rabbitmq
+docker compose rm -f rabbitmq
+docker volume rm "$(basename "$PWD")_rabbitmqdata"   # check the exact name with: docker volume ls
+docker compose up -d rabbitmq
+```
+
 ## Release pipeline
 
 ```mermaid
