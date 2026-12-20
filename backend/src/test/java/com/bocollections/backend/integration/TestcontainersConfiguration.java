@@ -34,14 +34,14 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection(name = "redis")
     GenericContainer<?> redisContainer() {
-        return new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+        return new GenericContainer<>(DockerImageName.parse("redis:8.0-alpine")).withExposedPorts(6379);
     }
 
     /** No @ServiceConnection: Boot only offers one for the dedicated testcontainers-rabbitmq
      * module, so the connection properties are registered by {@link #rabbitProperties}. */
     @Bean
     GenericContainer<?> rabbitContainer() {
-        return new GenericContainer<>(DockerImageName.parse("rabbitmq:3-management-alpine"))
+        return new GenericContainer<>(DockerImageName.parse("rabbitmq:4.0-management-alpine"))
                 .withExposedPorts(5672)
                 // guest/guest only works from localhost inside the container, so set a real user.
                 .withEnv("RABBITMQ_DEFAULT_USER", RABBIT_USER)
