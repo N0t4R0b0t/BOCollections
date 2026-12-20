@@ -39,6 +39,8 @@ stop and report it so the coordinator can route it to the right lane.
   paid vision APIs.
   `docker exec bocollections-postgres-1 psql -U collections -c "CREATE DATABASE collections_<task>"`,
   run with `--server.port=18080 --spring.datasource.url=jdbc:postgresql://host.docker.internal:5433/collections_<task>?stringtype=unspecified`,
-  check `/api/actuator/health`, then drop the database.
+  check `/api/actuator/health`, then drop the database. `application-local.yml` is gitignored, so
+  it is missing in a fresh worktree: also set `REDIS_HOST=host.docker.internal REDIS_PORT=6380`
+  or health reports DOWN.
 - Commit on your lane branch with a message that says why. Do not push or merge.
 - Report: what changed, how you verified it, anything left for another lane.
