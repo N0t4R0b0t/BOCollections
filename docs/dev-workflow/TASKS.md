@@ -229,6 +229,24 @@ Owns: `docker-compose.yml`, `install/bocollections-install.sh`
   document the choice.
 - **Accept:** dev, tests and the LXC run the same Postgres major, or the doc says why not.
 
+### B8 · backend · ready: Discogs fallback metadata must be valid JSON
+Owns: `service/lookup/DiscogsService.java`, plus `DiscogsServiceTest`
+- Found by Q3. `escapeJson()` (around line 216) escapes only `\` and `"`. If an artist name
+  contains a newline or tab and the release fetch fails, the hand-built fallback string is
+  invalid JSON, and it goes into a jsonb column. Build the fallback with Jackson
+  (`ObjectMapper.createObjectNode()`) and remove `escapeJson`.
+- **Accept:** the `@Disabled` test
+  `lookupByBarcode_fallbackMetadataIsAlwaysValidJson` is enabled and passes.
+
+### F5 · mobile · blocked (F2): Split the photo-burst handoff out of `useCaptureLoop`
+Owns: `hooks/useCaptureLoop.ts`, plus a new `hooks/usePhotoBurst.ts`
+- F2 stopped at 513 lines on purpose. What remains is the camera handoff: burst state,
+  `enterPhotoMode`, `capturePhoto` and `resumeScanning` with their 400 and 500 ms delays, the
+  `appStateChange` listener, and the mount and unmount effects.
+- Extract it into a `usePhotoBurst` hook without changing the order of the
+  pause → capture → resume sequence.
+- **Human gate:** test on a real device before merging, with the same checklist as M1.
+
 ### F3 · frontend · ready (spike): TypeScript 7 evaluation
 Owns: nothing merged. The output is a short report.
 - Try TypeScript 7 (native `tsgo`) on a throwaway branch and check `tsc -b` timing,
