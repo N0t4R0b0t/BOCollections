@@ -95,7 +95,7 @@ cd backend
 ```
 
 Backend starts on `:8080`. Flyway runs V1 migration automatically on first boot.  
-Swagger UI: http://localhost:8080/api/swagger-ui.html
+Swagger UI: http://localhost:8080/api/swagger-ui.html (Swagger and `/v3/api-docs` are only enabled in the `local` profile)
 
 ### 3. Frontend
 
@@ -126,7 +126,7 @@ All config lives in `backend/src/main/resources/application.yml`. Local override
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | *(empty)* | [Register a Twitch app](https://dev.twitch.tv/console/apps) — instant self-serve. Enables GAME title lookup + front cover art |
 | `THEGAMESDB_API_KEY` | *(empty)* | [Request a key](https://forums.thegamesdb.net/viewforum.php?f=10) — **not instant**, requires a manually-approved forum post describing your use case. Adds front *and* back GAME box art once approved |
 | `APP_VISION_ENDPOINTS_0_*` | *(unset — no endpoints)* | Defines a real Gemini, Anthropic, or additional Ollama vision endpoint via Spring's indexed env-var binding, e.g. `APP_VISION_ENDPOINTS_0_PROVIDER=anthropic` + `_API_KEY` (typically `${ANTHROPIC_API_KEY}`) + `_MODEL` (e.g. `claude-sonnet-5`) — same pattern for `provider=gemini`. See [Vision endpoints](./docs/deployment.md#vision-endpoints) — a bare `GEMINI_API_KEY`/`ANTHROPIC_API_KEY` alone does nothing on its own |
-| `JWT_SECRET` | local dev default | Change this in production |
+| `JWT_SECRET` | *(none; `local` profile only has a dev default)* | **Required**, at least 32 bytes. Startup fails without it unless the `local` profile is active |
 | `DB_PASSWORD` | `collections` | Postgres password |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` (`http://localhost` on the LXC install) | **On the LXC, almost always needs changing** to match the origin(s) you actually browse from (protocol+host+port, comma-separated, no trailing slash). A mismatch fails silently as a 403 on every write request. Using the native Android app? Also add `https://localhost` — Capacitor's WebView always loads from that fixed origin, independent of the server URL entered on its Connect screen. See [Configuration](./docs/deployment.md#configuration) |
 | `EXPORT_SCHEDULE_ENABLED` | `false` (`true` on the Proxmox LXC install) | Background daily backup — one self-contained JSON file per collection (photos embedded as base64), written to `EXPORT_SCHEDULE_DIRECTORY`, skipped when nothing's changed since the last one |

@@ -57,6 +57,10 @@ spring:
           model: qwen2.5:14b
 
 server:
+  # Behind the local nginx (sets X-Forwarded-For/X-Real-IP/Proto). Tomcat's RemoteIpValve only
+  # trusts these headers from loopback/private peers. Safe only if port 8080 is not reachable
+  # directly from untrusted networks; otherwise clients could spoof their IP.
+  forward-headers-strategy: native
   servlet:
     context-path: /api
   tomcat:
