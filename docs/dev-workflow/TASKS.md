@@ -162,6 +162,18 @@ Owns: `exception/GlobalExceptionHandler.java`
   `docs/deployment.md`.
 - **Accept:** unit or MockMvc tests cover each mapped exception, and every existing test passes.
 
+### F4 · frontend · blocked (Q4): Fix the logout and refresh bugs found by Q4
+Owns: `src/store/authStore.ts`, `src/api/apiClient.ts`, their `*.test.ts`, `tsconfig.node.json`
+- `authStore.logout()` and both logout paths in the 401 interceptor call
+  `localStorage.clear()`. That also wipes `apiServerUrl` and `theme`, so on Android every logout
+  or expired refresh sends the user back to `/connect`. Remove only the auth keys:
+  `accessToken`, `refreshToken`, `userId`, `email` and `displayName`.
+- The 401 interceptor has no `_retry` guard, so a request that still gets 401 after a refresh
+  refreshes and retries without limit. Refresh at most once per request.
+- Add `vitest.config.ts` to `tsconfig.node.json`'s `include` so `tsc -b` type-checks it.
+- **Accept:** both `it.fails` BUG tests become normal passing tests, and `npm test`,
+  `npm run lint` and `npm run build` pass.
+
 ### Q5 · qa · blocked (P1, Q1): Playwright end-to-end golden paths (web)
 Owns: `e2e/**` (new), plus a CI job in coordination with platform
 - Run against docker-compose infrastructure, the built backend jar and the Vite preview.
