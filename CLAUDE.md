@@ -43,8 +43,9 @@ cd frontend && npm run dev
 > socat container relaying an external port into this workspace container's internal Docker IP
 > — recreated (not just restarted) each time since that IP can change across workspace restarts.
 
-## Known Spring AI quirks (2.0.0-M4)
+## Known Spring AI quirks (2.1.x)
 
+- Chat-model builders take `.options(...)`, not `.defaultOptions(...)` (renamed in 2.1).
 - `UserMessage` uses a builder: `UserMessage.builder().text(prompt).media(media).build()`
   — there is no `UserMessage(String, List<Media>)` constructor.
 - Ollama options class is `OllamaChatOptions` (not `OllamaOptions`).
@@ -68,7 +69,7 @@ cd frontend && npm run dev
   will pass regardless. If you need "attempt this insert without poisoning the caller's
   transaction on a lost race," use `PROPAGATION_REQUIRES_NEW` (a fully independent transaction/
   connection) instead — same isolation goal, no savepoint required. See
-  `ThriftSessionService.tryInsert()` for the working pattern.
+  `ThriftSightingRecorder.tryInsert()` for the working pattern.
 
 ## Media model
 
@@ -238,6 +239,13 @@ See the README's "Proxmox VE LXC install" section for the install/update command
 ProxmoxVE framework (`misc/*.func`) is fetched from the fork above; `ct/`/`install/` scripts are
 fetched from this repo — `ct/bocollections.sh` pre-seeds a throwaway local checkout so the
 framework's own local-file-preference logic resolves each half from the right place.
+
+## Parallel dev workflow
+
+Work is split into lanes (backend, frontend, mobile, platform, qa, review), each with a
+sub-agent in `.claude/agents/`. Process: `docs/dev-workflow/WORKFLOW.md`. Task board with
+waves and dependencies: `docs/dev-workflow/TASKS.md`. Agents commit on `lane/<lane>/<task-id>`
+branches in their own worktrees and never push, merge or tag.
 
 ## Stretch goals
 

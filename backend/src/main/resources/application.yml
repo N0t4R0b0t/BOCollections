@@ -10,6 +10,8 @@ spring:
     exclude:
       - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
   jpa:
+    # Off: entities must not be lazy-loaded outside a service transaction (B4).
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
@@ -54,6 +56,10 @@ spring:
           model: qwen2.5:14b
 
 server:
+  # Behind the local nginx (sets X-Forwarded-For/X-Real-IP/Proto). Tomcat's RemoteIpValve only
+  # trusts these headers from loopback/private peers. Safe only if port 8080 is not reachable
+  # directly from untrusted networks; otherwise clients could spoof their IP.
+  forward-headers-strategy: native
   servlet:
     context-path: /api
   tomcat:
@@ -63,6 +69,8 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   jwt:
+    # The default is public, so startup refuses it (and anything under 32 bytes) unless the
+    # `local` profile is active. See JwtProperties. Generate one with `openssl rand -hex 32`.
     secret: ${JWT_SECRET:change-me-in-production-at-least-256-bits-long-secret-key}
     access-token-expiry-ms: 3600000
     refresh-token-expiry-ms: 604800000
@@ -103,10 +111,14 @@ app:
       interval-ms: ${EXPORT_SCHEDULE_INTERVAL_MS:86400000}   # default: once a day
       directory: ${EXPORT_SCHEDULE_DIRECTORY:./exports}
 
+# API docs and Swagger UI are off unless the `local` profile is active (see the profile
+# document at the end of this file). The LXC deployment runs with no profile, so it stays off.
 springdoc:
   api-docs:
+    enabled: false
     path: /v3/api-docs
   swagger-ui:
+    enabled: false
     path: /swagger-ui.html
 
 # File logging (in addition to the console/journald output systemd already captures) so the
@@ -129,3 +141,18 @@ management:
     web:
       exposure:
         include: health,info
+
+---
+# Local-profile defaults that belong in version control. application-local.yml is gitignored
+# (it holds each developer's own hosts and API keys), so settings every developer needs live
+# here instead. application-local.yml still loads after this and can override any of them.
+spring:
+  config:
+    activate:
+      on-profile: local
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

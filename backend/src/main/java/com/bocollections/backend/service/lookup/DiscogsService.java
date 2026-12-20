@@ -2,6 +2,7 @@ package com.bocollections.backend.service.lookup;
 
 import com.bocollections.backend.dto.LookupResult;
 import com.bocollections.backend.entity.MediaCategory;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -108,7 +109,7 @@ public class DiscogsService {
      * failure here just means the item is missing its extra details, never a failed match.
      */
     private String fetchExtraMetadata(String discogId, String artist) {
-        if (discogId == null) return artist != null ? "{\"artist\":\"" + escapeJson(artist) + "\"}" : null;
+        if (discogId == null) return artistOnlyMetadata(artist);
         try {
             String json = client.get()
                     .uri("/releases/{id}?token={token}", discogId, token)
@@ -143,7 +144,7 @@ public class DiscogsService {
             return extra.isEmpty() ? null : objectMapper.writeValueAsString(extra);
         } catch (Exception e) {
             log.debug("Discogs extra metadata fetch failed for release {}: {}", discogId, e.getMessage());
-            return artist != null ? "{\"artist\":\"" + escapeJson(artist) + "\"}" : null;
+            return artistOnlyMetadata(artist);
         }
     }
 
@@ -213,7 +214,15 @@ public class DiscogsService {
         }
     }
 
-    private String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    /** Artist-only fallback metadata, serialized by Jackson so any artist string stays valid JSON. */
+    private String artistOnlyMetadata(String artist) {
+        if (artist == null) return null;
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("artist", artist);
+        try {
+            return objectMapper.writeValueAsString(node);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
     }
 }

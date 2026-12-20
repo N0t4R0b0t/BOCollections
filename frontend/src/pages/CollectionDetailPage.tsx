@@ -182,6 +182,7 @@ export function CollectionDetailPage() {
                 onClick={() => { setInputQ(''); setQ(''); setPageNum(0); }}
                 className="px-3 py-2 rounded-lg text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100"
                 title="Clear filter"
+                aria-label="Clear filter"
               >
                 <X size={14} />
               </button>
@@ -241,7 +242,7 @@ export function CollectionDetailPage() {
         {importMsg && (
           <div className="flex items-center justify-between bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 rounded-lg px-3 py-2 mb-4 text-sm text-indigo-800 dark:text-indigo-300">
             <span>{importMsg}</span>
-            <button onClick={() => setImportMsg(null)} className="text-indigo-400 hover:text-indigo-600 shrink-0 ml-2">
+            <button onClick={() => setImportMsg(null)} aria-label="Dismiss message" className="text-indigo-400 hover:text-indigo-600 shrink-0 ml-2">
               <X size={14} />
             </button>
           </div>

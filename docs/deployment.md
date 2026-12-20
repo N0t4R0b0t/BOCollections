@@ -17,6 +17,31 @@ Local dev exists to iterate fast against real infrastructure (no mocks — see t
 single unprivileged Debian 13 container with everything installed natively is lighter and simpler
 to operate than nesting a container runtime inside a container.
 
+### Service versions
+
+Dev (`docker-compose.yml`), tests (`TestcontainersConfiguration`) and the LXC run the same majors.
+The LXC gets its versions as follows:
+
+| Service | LXC (Debian 13) | Dev and tests | Source on the LXC |
+|---|---|---|---|
+| PostgreSQL | 15.x | `postgres:15-alpine` | `install/bocollections-install.sh` pins `PG_VERSION="15"`; the framework installs it from the PGDG repo |
+| Redis | 8.0.x | `redis:8.0-alpine` | Debian `redis-server` package |
+| RabbitMQ | 4.0.x | `rabbitmq:4.0-management-alpine` | Debian `rabbitmq-server` package |
+
+Postgres stays on 15 because the installer pins it. Redis and RabbitMQ moved to the LXC majors.
+
+**Existing dev volumes.** Redis 8 reads Redis 7 data files, so `redisdata` needs no action. The
+RabbitMQ 4.0 image needs a RabbitMQ 3.13 or newer data directory, so if `rabbitmqdata` was created
+by an older 3.x image, recreate it. Recreating drops queued messages and the dev user, and the
+image recreates the user from `RABBITMQ_DEFAULT_USER` on first start:
+
+```bash
+docker compose stop rabbitmq
+docker compose rm -f rabbitmq
+docker volume rm "$(basename "$PWD")_rabbitmqdata"   # check the exact name with: docker volume ls
+docker compose up -d rabbitmq
+```
+
 ## Release pipeline
 
 ```mermaid
@@ -127,7 +152,7 @@ vision needs explicit setup.
 | `EXPORT_SCHEDULE_ENABLED` | `false` (`true` on the LXC install) | Daily backup job — see [below](#backups) |
 | `EXPORT_SCHEDULE_INTERVAL_MS` | `86400000` (24h) | Backup interval |
 | `EXPORT_SCHEDULE_DIRECTORY` | `./exports` (`/opt/bocollections/data/backups` on the LXC) | Where backup files land |
-| `JWT_SECRET` | dev default | **Change this in production** — the LXC installer generates a random one automatically |
+| `JWT_SECRET` | *(none)* | **Required**, at least 32 bytes: startup fails without it unless the `local` profile is active. The LXC installer generates a random one automatically. Swagger and `/v3/api-docs` are only available in the `local` profile |
 | `DB_PASSWORD` | `collections` | Postgres password — also auto-generated on the LXC install |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost` on the LXC install | **Almost always needs changing.** Must exactly match the origin(s) — protocol + host + port — your browser actually loads the app from (e.g. `http://<lxc-ip>` or a reverse-proxied `https://your-domain`). Comma-separated, no spaces, no trailing slash. A mismatch fails *silently* as a 403 on every POST/PUT/PATCH/DELETE (register, login, everything) with nothing in the backend's own logs pointing at CORS — see the `SecurityConfiguration.allowedOrigins` quirk in `CLAUDE.md` (it's bound with `@Value` on a single string, not a YAML list). **If you use the native Android app, also add `https://localhost`** — Capacitor's WebView always loads from that fixed origin regardless of which server URL the user enters on the Connect screen, so it needs to be allowed independently of your actual domain/IP |
 | `LOG_FILE` | `./data/logs/backend.log` (`/opt/bocollections/data/logs/backend.log` on the LXC) | Where the backend writes its log file, on top of the console/journald output `journalctl -u bocollections-backend` already captures. Backs the in-app **Settings** page's log tail/download — see [below](#settings-page) |

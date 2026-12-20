@@ -57,6 +57,22 @@ public class JwtProvider {
         }
     }
 
+    public boolean isValidAccessToken(String token) {
+        return isValidOfType(token, "access");
+    }
+
+    public boolean isValidRefreshToken(String token) {
+        return isValidOfType(token, "refresh");
+    }
+
+    private boolean isValidOfType(String token, String type) {
+        try {
+            return type.equals(parseToken(token).get("type", String.class));
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     public Long getUserId(String token) {
         return Long.parseLong(parseToken(token).getSubject());
     }

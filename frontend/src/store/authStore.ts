@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { apiClient } from '../api/apiClient';
+import { AUTH_STORAGE_KEYS as K, clearAuthStorage } from '../utils/authStorage';
 import type { User } from '../types';
 
 interface AuthState {
@@ -20,10 +21,10 @@ interface AuthState {
  * which breaks a plain browser refresh (or any direct navigation) on every protected route.
  */
 function loadStoredSession(): Pick<AuthState, 'user' | 'isAuthenticated'> {
-  const token = localStorage.getItem('accessToken');
-  const userId = localStorage.getItem('userId');
-  const email = localStorage.getItem('email');
-  const displayName = localStorage.getItem('displayName');
+  const token = localStorage.getItem(K.accessToken);
+  const userId = localStorage.getItem(K.userId);
+  const email = localStorage.getItem(K.email);
+  const displayName = localStorage.getItem(K.displayName);
   if (token && userId && email) {
     return { user: { userId: parseInt(userId), email, displayName }, isAuthenticated: true };
   }
@@ -40,11 +41,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const res = await apiClient.login(email, password);
       const { userId, email: e, displayName, accessToken, refreshToken } = res.data;
-      localStorage.setItem('accessToken', accessToken);
-      localStorage.setItem('refreshToken', refreshToken);
-      localStorage.setItem('userId', String(userId));
-      localStorage.setItem('email', e);
-      if (displayName) localStorage.setItem('displayName', displayName);
+      localStorage.setItem(K.accessToken, accessToken);
+      localStorage.setItem(K.refreshToken, refreshToken);
+      localStorage.setItem(K.userId, String(userId));
+      localStorage.setItem(K.email, e);
+      if (displayName) localStorage.setItem(K.displayName, displayName);
       set({ user: { userId, email: e, displayName }, isAuthenticated: true, isLoading: false });
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Login failed';
@@ -58,11 +59,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const res = await apiClient.register(email, password, displayName);
       const { userId, email: e, accessToken, refreshToken } = res.data;
-      localStorage.setItem('accessToken', accessToken);
-      localStorage.setItem('refreshToken', refreshToken);
-      localStorage.setItem('userId', String(userId));
-      localStorage.setItem('email', e);
-      localStorage.setItem('displayName', displayName);
+      localStorage.setItem(K.accessToken, accessToken);
+      localStorage.setItem(K.refreshToken, refreshToken);
+      localStorage.setItem(K.userId, String(userId));
+      localStorage.setItem(K.email, e);
+      localStorage.setItem(K.displayName, displayName);
       set({ user: { userId, email: e, displayName }, isAuthenticated: true, isLoading: false });
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Registration failed';
@@ -72,7 +73,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
-    localStorage.clear();
+    clearAuthStorage();
     set({ user: null, isAuthenticated: false, error: null });
   },
 

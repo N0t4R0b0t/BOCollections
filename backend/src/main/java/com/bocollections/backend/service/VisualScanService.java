@@ -124,7 +124,7 @@ public class VisualScanService {
     private ChatModel buildGeminiChatModel(String apiKey, String defaultModel) {
         var genAiClient = Client.builder().apiKey(apiKey).build();
         var defaultOptions = GoogleGenAiChatOptions.builder().model(defaultModel).build();
-        return GoogleGenAiChatModel.builder().genAiClient(genAiClient).defaultOptions(defaultOptions).build();
+        return GoogleGenAiChatModel.builder().genAiClient(genAiClient).options(defaultOptions).build();
     }
 
     // Confirmed live (2026-08-30) that 8192 truncates mid-response on a real dense shelf photo

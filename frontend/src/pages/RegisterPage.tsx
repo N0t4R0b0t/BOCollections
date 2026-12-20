@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { BookOpen, Music, Film, Gamepad2 } from 'lucide-react';
 
 export function RegisterPage() {
+  const uid = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -33,8 +34,8 @@ export function RegisterPage() {
           {error && <p className="text-red-600 dark:text-red-400 text-sm bg-red-50 dark:bg-red-950 px-3 py-2 rounded-lg">{error}</p>}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Display name</label>
-            <input
+            <label htmlFor={`${uid}-display-name`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Display name</label>
+            <input id={`${uid}-display-name`}
               type="text"
               required
               value={displayName}
@@ -45,8 +46,8 @@ export function RegisterPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
-            <input
+            <label htmlFor={`${uid}-email`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+            <input id={`${uid}-email`}
               type="email"
               required
               value={email}
@@ -57,8 +58,8 @@ export function RegisterPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
-            <input
+            <label htmlFor={`${uid}-password`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+            <input id={`${uid}-password`}
               type="password"
               required
               minLength={8}
