@@ -69,7 +69,7 @@ cd frontend && npm run dev
   will pass regardless. If you need "attempt this insert without poisoning the caller's
   transaction on a lost race," use `PROPAGATION_REQUIRES_NEW` (a fully independent transaction/
   connection) instead — same isolation goal, no savepoint required. See
-  `ThriftSessionService.tryInsert()` for the working pattern.
+  `ThriftSightingRecorder.tryInsert()` for the working pattern.
 
 ## Media model
 

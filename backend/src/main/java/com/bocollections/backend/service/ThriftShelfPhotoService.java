@@ -95,7 +95,7 @@ public class ThriftShelfPhotoService {
                 .map(this::toShelfPhotoResponse).toList();
     }
 
-    void markShelfPhotoAnalyzed(Long sessionId, Long shelfPhotoId, int foundCount) {
+    public void markShelfPhotoAnalyzed(Long sessionId, Long shelfPhotoId, int foundCount) {
         shelfPhotoRepository.findByIdAndSessionId(shelfPhotoId, sessionId).ifPresent(p -> {
             p.setAnalyzed(true);
             p.setFoundCount(foundCount);
