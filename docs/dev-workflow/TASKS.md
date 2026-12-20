@@ -5,6 +5,18 @@ Lanes and process are described in [WORKFLOW.md](WORKFLOW.md). Two tasks in the 
 own the same file. The only exception is `package.json`/`package-lock.json`, which follows
 WORKFLOW.md's lockfile rule.
 
+## Status (2026-12-20)
+
+All work below is on `integration/wave-3`, which builds on `integration/wave-1` and
+`integration/wave-2`. Nothing is merged to `main` yet.
+
+| Status | Tasks |
+|---|---|
+| Merged | DEP-1, P1, P2, P3, P4, Q1, Q2, Q3, Q4, Q5, B1, B4, B5, B6, B7, B8, B9, F1, F2, F4, F6 |
+| Done, report only | F3 (TypeScript 7: wait for typescript-eslint support) |
+| Held for a real-device test | M1 (`lane/mobile/M1`), F5 (`lane/mobile/F5`) |
+| Blocked | M2 (needs M1, a release keystore and repository secrets) |
+
 ## Wave 0: already done (branch `chore/dependency-upgrades`)
 
 | ID | Lane | Status | Summary |
