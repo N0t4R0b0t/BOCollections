@@ -58,7 +58,7 @@ public class AuthService {
     }
 
     public AuthResponse refresh(RefreshTokenRequest req) {
-        if (!jwtProvider.isValid(req.getRefreshToken())) {
+        if (!jwtProvider.isValidRefreshToken(req.getRefreshToken())) {
             throw new ForbiddenException("Invalid or expired refresh token");
         }
         Long userId = jwtProvider.getUserId(req.getRefreshToken());

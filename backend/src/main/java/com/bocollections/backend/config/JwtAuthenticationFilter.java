@@ -35,7 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // doesn't weaken auth (or leak tokens into logs) anywhere else.
             token = request.getParameter("token");
         }
-        if (token != null && jwtProvider.isValid(token)) {
+        if (token != null && jwtProvider.isValidAccessToken(token)) {
             Long userId = jwtProvider.getUserId(token);
             var auth = new UsernamePasswordAuthenticationToken(
                     String.valueOf(userId), null, List.of());
