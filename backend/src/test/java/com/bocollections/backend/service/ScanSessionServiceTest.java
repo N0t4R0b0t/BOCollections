@@ -66,10 +66,14 @@ class ScanSessionServiceTest {
 
     @BeforeEach
     void setUp() {
+        ScanDraftMapper mapper = new ScanDraftMapper(storageService, itemRepository);
+        ScanDraftImageFetcher imageFetcher = new ScanDraftImageFetcher(new ObjectMapper(), visualScanService);
+        ScanDraftPhotoService photoService = new ScanDraftPhotoService(
+                sessionRepository, draftRepository, photoRepository, storageService, visualScanService, mapper, imageFetcher);
         service = new ScanSessionService(
                 sessionRepository, draftRepository, photoRepository, itemPhotoRepository, collectionRepository,
-                itemRepository, itemService, collectionService, storageService, metadataLookupService,
-                transactionManager, visualScanService, new ObjectMapper());
+                itemService, collectionService, storageService, metadataLookupService,
+                transactionManager, mapper, imageFetcher, photoService);
 
         // Every draft response now looks up related editions by title — irrelevant to most tests,
         // default to "none found" so they don't have to stub it individually.
