@@ -1,0 +1,33 @@
+# Profile for the Testcontainers integration tests (see integration/AbstractIntegrationTest).
+# Datasource, Redis and RabbitMQ connection details come from the containers, never from here.
+spring:
+  testcontainers:
+    beans:
+      # Start Postgres, Redis and RabbitMQ at the same time instead of one after another.
+      startup: parallel
+  ai:
+    ollama:
+      # Nothing should call Ollama (VisualScanService is mocked), but if something new does, it
+      # fails fast on a closed local port instead of reaching a real model server.
+      base-url: http://127.0.0.1:9
+  flyway:
+    # Production relaxes this; tests apply every migration to an empty database, so they can
+    # afford to be strict and catch an edited, already-applied migration.
+    validate-on-migrate: true
+
+app:
+  vision:
+    endpoints: []
+  storage:
+    mode: local
+    local-path: ${java.io.tmpdir}/bocollections-it/scan-photos
+  export:
+    scheduled:
+      enabled: false
+      directory: ${java.io.tmpdir}/bocollections-it/exports
+  thrift:
+    shelf-analyze-interval-ms: 3600000
+
+logging:
+  file:
+    name: build/integration-test-logs/backend.log
