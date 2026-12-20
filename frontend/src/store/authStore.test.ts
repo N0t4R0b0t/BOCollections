@@ -174,11 +174,7 @@ describe('authStore', () => {
       expect((await loadStore()).getState().isAuthenticated).toBe(false);
     });
 
-    // BUG: logout() calls localStorage.clear(), which also deletes non-auth settings: the native
-    // app's configured server URL ('apiServerUrl', see utils/serverUrl) and the theme choice. On
-    // Android, logging out therefore sends the user back to /connect (RequireServerUrl) to retype
-    // the server address. Remove this `.fails` once logout removes only the auth keys.
-    it.fails('BUG: keeps the configured server URL and theme', async () => {
+    it('keeps the configured server URL and theme', async () => {
       storeSession();
       localStorage.setItem('apiServerUrl', 'https://collections.example.com');
       localStorage.setItem('theme', 'dark');
