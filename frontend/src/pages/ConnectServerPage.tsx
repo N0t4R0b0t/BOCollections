@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Music, Film, Gamepad2 } from 'lucide-react';
 import { getServerUrl, setServerUrl, testServerUrl } from '../utils/serverUrl';
 import { updateApiBaseUrl } from '../api/apiClient';
 
 export function ConnectServerPage() {
+  const uid = useId();
   const [url, setUrl] = useState(getServerUrl() ?? '');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +44,8 @@ export function ConnectServerPage() {
           {error && <p className="text-red-600 dark:text-red-400 text-sm bg-red-50 dark:bg-red-950 px-3 py-2 rounded-lg">{error}</p>}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Server address</label>
-            <input
+            <label htmlFor={`${uid}-server-address`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Server address</label>
+            <input id={`${uid}-server-address`}
               type="url"
               required
               value={url}

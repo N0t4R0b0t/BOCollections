@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { BookOpen, Music, Film, Gamepad2 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { isNativePlatform } from '../utils/platform';
 import { getServerUrl } from '../utils/serverUrl';
 
 export function LoginPage() {
+  const uid = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const { login, isLoading, error } = useAuthStore();
@@ -34,8 +35,8 @@ export function LoginPage() {
           {error && <p className="text-red-600 dark:text-red-400 text-sm bg-red-50 dark:bg-red-950 px-3 py-2 rounded-lg">{error}</p>}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
-            <input
+            <label htmlFor={`${uid}-email`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+            <input id={`${uid}-email`}
               type="email"
               required
               value={email}
@@ -46,8 +47,8 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
-            <input
+            <label htmlFor={`${uid}-password`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+            <input id={`${uid}-password`}
               type="password"
               required
               value={password}

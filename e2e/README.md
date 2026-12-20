@@ -26,9 +26,3 @@ suite, and stops everything. Other options: `E2E_INFRA_HOST` (default `host.dock
 CI runs the same script in the `e2e` job (infra from `docker compose` on localhost) and uploads the
 HTML report, traces and failure screenshots as the `e2e-report` artifact.
 
-## Selector notes
-
-Form `<label>`s are not associated with their inputs and the catalogue/collection `<select>`s have
-no accessible name, so those tests locate fields by label-sibling structure (`formField`) or by
-placeholder/option text. Adding `htmlFor`/`aria-label` in the frontend would let them use
-`getByLabel`.

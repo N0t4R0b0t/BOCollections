@@ -185,6 +185,7 @@ function CollectionSettingsPageInner() {
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <select
+              aria-label="Category"
               value={category}
               onChange={(e) => setCategory(e.target.value as MediaCategory | '')}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -217,6 +218,7 @@ function CollectionSettingsPageInner() {
           </p>
           <div className="flex gap-2 mb-3">
             <select
+              aria-label="Wishlist item type"
               value={newWishlistType}
               onChange={(e) => setNewWishlistType(e.target.value as WishlistItemType)}
               className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 text-sm bg-white dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -260,6 +262,7 @@ function CollectionSettingsPageInner() {
                     onClick={() => handleDeleteWishlistItem(w.id)}
                     disabled={deletingWishlistId === w.id}
                     title="Remove from wishlist"
+                    aria-label={`Remove ${w.value} from wishlist`}
                     className="shrink-0 text-gray-400 dark:text-gray-500 hover:text-red-500 disabled:opacity-50 p-1"
                   >
                     {deletingWishlistId === w.id ? <Spinner size="sm" /> : <X size={16} />}
