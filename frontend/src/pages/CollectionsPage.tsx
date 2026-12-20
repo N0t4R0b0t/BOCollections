@@ -65,6 +65,7 @@ export function CollectionsPage() {
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <select
+              aria-label="Category"
               value={category}
               onChange={(e) => setCategory(e.target.value as MediaCategory | '')}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -115,6 +116,7 @@ export function CollectionsPage() {
                 </div>
                 <button
                   onClick={(e) => handleDelete(c.id, e)}
+                  aria-label={`Delete collection ${c.name}`}
                   className="ml-2 p-1.5 rounded-lg text-gray-300 dark:text-gray-600 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-all"
                 >
                   <Trash2 size={14} />

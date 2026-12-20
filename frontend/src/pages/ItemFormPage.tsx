@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Camera, Plus, Upload, X } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
@@ -42,6 +42,7 @@ const EMPTY: Partial<Item> = {
 };
 
 export function ItemFormPage() {
+  const uid = useId();
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
@@ -226,8 +227,8 @@ export function ItemFormPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
-              <select
+              <label htmlFor={`${uid}-category`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
+              <select id={`${uid}-category`}
                 value={form.category}
                 onChange={(e) => handleCategoryChange(e.target.value as MediaCategory)}
                 className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -238,8 +239,8 @@ export function ItemFormPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Format</label>
-              <select
+              <label htmlFor={`${uid}-format`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Format</label>
+              <select id={`${uid}-format`}
                 value={form.format}
                 onChange={(e) => set('format', e.target.value)}
                 className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -250,34 +251,34 @@ export function ItemFormPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Title *</label>
-            <input required value={form.title ?? ''} onChange={(e) => set('title', e.target.value)}
+            <label htmlFor={`${uid}-title`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Title *</label>
+            <input id={`${uid}-title`} required value={form.title ?? ''} onChange={(e) => set('title', e.target.value)}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Subtitle</label>
-            <input value={form.subtitle ?? ''} onChange={(e) => set('subtitle', e.target.value)}
+            <label htmlFor={`${uid}-subtitle`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Subtitle</label>
+            <input id={`${uid}-subtitle`} value={form.subtitle ?? ''} onChange={(e) => set('subtitle', e.target.value)}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Publisher / Label / Studio</label>
-            <input value={form.publisher ?? ''} onChange={(e) => set('publisher', e.target.value)}
+            <label htmlFor={`${uid}-publisher-label-studio`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Publisher / Label / Studio</label>
+            <input id={`${uid}-publisher-label-studio`} value={form.publisher ?? ''} onChange={(e) => set('publisher', e.target.value)}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Release year</label>
-              <input type="number" min={1800} max={2100}
+              <label htmlFor={`${uid}-release-year`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Release year</label>
+              <input id={`${uid}-release-year`} type="number" min={1800} max={2100}
                 value={form.releaseYear ?? ''}
                 onChange={(e) => set('releaseYear', e.target.value ? Number(e.target.value) : undefined)}
                 className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode type</label>
-              <select value={form.barcodeType ?? 'ISBN13'} onChange={(e) => set('barcodeType', e.target.value)}
+              <label htmlFor={`${uid}-barcode-type`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode type</label>
+              <select id={`${uid}-barcode-type`} value={form.barcodeType ?? 'ISBN13'} onChange={(e) => set('barcodeType', e.target.value)}
                 className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 {['ISBN13', 'ISBN10', 'UPC', 'EAN13', 'CATALOG_NUMBER'].map((t) => <option key={t}>{t}</option>)}
               </select>
@@ -285,8 +286,8 @@ export function ItemFormPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode / ISBN</label>
-            <input value={form.barcode ?? ''} onChange={(e) => set('barcode', e.target.value)}
+            <label htmlFor={`${uid}-barcode-isbn`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Barcode / ISBN</label>
+            <input id={`${uid}-barcode-isbn`} value={form.barcode ?? ''} onChange={(e) => set('barcode', e.target.value)}
               placeholder="Leave blank if unknown"
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
@@ -405,7 +406,7 @@ export function ItemFormPage() {
                     placeholder="Genre"
                     className="w-28 border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
-                  <button type="button" onClick={() => removeDiscTitle(i)} title="Remove"
+                  <button type="button" onClick={() => removeDiscTitle(i)} title="Remove" aria-label="Remove title"
                     className="text-gray-400 dark:text-gray-500 hover:text-red-600 px-1">
                     <X size={16} />
                   </button>
@@ -419,8 +420,8 @@ export function ItemFormPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
-            <textarea rows={3} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)}
+            <label htmlFor={`${uid}-description`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+            <textarea id={`${uid}-description`} rows={3} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)}
               className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 

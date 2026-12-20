@@ -50,7 +50,7 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <select className={FIELD_CLASS} value={filters.category ?? ''} onChange={(e) => handleCategoryChange(e.target.value)}>
+        <select aria-label="Category" className={FIELD_CLASS} value={filters.category ?? ''} onChange={(e) => handleCategoryChange(e.target.value)}>
           <option value="">Any category</option>
           {(Object.keys(CATEGORY_LABELS) as MediaCategory[]).map((c) => (
             <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
@@ -58,6 +58,7 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
         </select>
 
         <select
+          aria-label="Format"
           className={FIELD_CLASS}
           value={filters.format ?? ''}
           onChange={(e) => set('format', e.target.value || undefined)}
@@ -70,6 +71,7 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
         </select>
 
         <select
+          aria-label="Genre"
           className={`${FIELD_CLASS} w-40`}
           value={filters.genre ?? ''}
           onChange={(e) => set('genre', e.target.value || undefined)}
@@ -90,6 +92,7 @@ export function CatalogueFilterPanel({ filters, facets, onChange }: Props) {
         />
 
         <select
+          aria-label="Sort"
           className={`${FIELD_CLASS} ml-auto`}
           value={filters.sort ?? ''}
           onChange={(e) => set('sort', (e.target.value || undefined) as ItemFilters['sort'])}

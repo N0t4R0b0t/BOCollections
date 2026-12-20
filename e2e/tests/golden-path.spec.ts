@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createCollection, formField, newUser, register } from './helpers';
+import { createCollection, newUser, register } from './helpers';
 
 // One user walks the whole catalogue flow; the steps depend on each other, so they run serially
 // in one browser context/page.
@@ -34,20 +34,20 @@ test.describe.serial('catalogue golden path', () => {
     await expect(page.getByRole('heading', { name: 'Add item to catalogue' })).toBeVisible();
 
     // Defaults to the first category (Print / Book).
-    await formField(page, 'Title *').fill(bookTitle);
-    await formField(page, 'Subtitle').fill('Frank Herbert');
-    await formField(page, 'Publisher / Label / Studio').fill('Chilton Books');
-    await formField(page, 'Release year').fill('1965');
+    await page.getByLabel('Title *', { exact: true }).fill(bookTitle);
+    await page.getByLabel('Subtitle', { exact: true }).fill('Frank Herbert');
+    await page.getByLabel('Publisher / Label / Studio', { exact: true }).fill('Chilton Books');
+    await page.getByLabel('Release year', { exact: true }).fill('1965');
     await page.getByRole('button', { name: 'Add to catalogue' }).click();
     await expect(page).toHaveURL(/\/items\/\d+$/);
     await expect(page.getByRole('heading', { name: bookTitle, level: 1 })).toBeVisible();
 
     await page.goto('/items/new');
-    await formField(page, 'Category', 'select').selectOption({ label: 'Audio' });
-    await formField(page, 'Format', 'select').selectOption('Vinyl LP');
-    await formField(page, 'Title *').fill(vinylTitle);
-    await formField(page, 'Publisher / Label / Studio').fill('Columbia');
-    await formField(page, 'Release year').fill('1959');
+    await page.getByLabel('Category', { exact: true }).selectOption({ label: 'Audio' });
+    await page.getByLabel('Format', { exact: true }).selectOption('Vinyl LP');
+    await page.getByLabel('Title *', { exact: true }).fill(vinylTitle);
+    await page.getByLabel('Publisher / Label / Studio', { exact: true }).fill('Columbia');
+    await page.getByLabel('Release year', { exact: true }).fill('1959');
     await page.getByRole('button', { name: 'Add to catalogue' }).click();
     await expect(page.getByRole('heading', { name: vinylTitle, level: 1 })).toBeVisible();
   });
@@ -62,11 +62,11 @@ test.describe.serial('catalogue golden path', () => {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(bookTitle);
 
-    // Category filter (the selects have no accessible name, so locate by their "Any category" option).
+    // Category filter.
     await page.getByPlaceholder(/Search by title/).fill(suffix);
     await page.getByRole('button', { name: 'Search' }).click();
     await expect(rows).toHaveCount(2);
-    const category = page.locator('select').filter({ has: page.locator('option', { hasText: 'Any category' }) });
+    const category = page.getByLabel('Category');
     await category.selectOption({ label: 'Audio' });
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(vinylTitle);
@@ -126,7 +126,7 @@ test.describe.serial('catalogue golden path', () => {
     await page.reload();
     await expect(page.getByText(wish)).toBeVisible();
 
-    await page.getByTitle('Remove from wishlist').click();
+    await page.getByRole('button', { name: /^Remove .* from wishlist$/ }).click();
     await expect(page.getByText(wish)).toBeHidden();
     await expect(page.getByText('Nothing on the wishlist yet.')).toBeVisible();
   });
