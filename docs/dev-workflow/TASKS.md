@@ -247,6 +247,19 @@ Owns: `hooks/useCaptureLoop.ts`, plus a new `hooks/usePhotoBurst.ts`
   pause → capture → resume sequence.
 - **Human gate:** test on a real device before merging, with the same checklist as M1.
 
+### F6 · frontend · ready: Accessible names for form controls
+Owns: `pages/{Login,Register,ItemForm,ConnectServer,Catalogue,Collections,CollectionDetail,CollectionSettings}Page.tsx`,
+`components/catalogue/CatalogueFilterPanel.tsx`, and the e2e selectors that can then be
+simplified
+- Found by Q5. No `<label>` is tied to its input with `htmlFor`/`id`, so `getByLabel` and screen
+  readers find nothing. Several `<select>` elements have no accessible name: the catalogue
+  category, format, genre and sort filters, collection category, wishlist type, and item
+  category, format and barcode type. Icon-only buttons lack `aria-label`: collection delete,
+  the clear-filter X, and the import-message dismiss X.
+- Make no visual change.
+- **Accept:** each listed control has an accessible name. The e2e tests switch to
+  `getByLabel`/`getByRole` for them and pass, and `npm test`, `lint` and `build` pass.
+
 ### F3 · frontend · ready (spike): TypeScript 7 evaluation
 Owns: nothing merged. The output is a short report.
 - Try TypeScript 7 (native `tsgo`) on a throwaway branch and check `tsc -b` timing,
