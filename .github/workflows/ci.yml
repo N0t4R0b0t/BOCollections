@@ -1,6 +1,8 @@
 name: CI
 
-# Backend tests plus frontend lint/build/test on every branch push and pull request.
+# Backend tests plus frontend lint/build/test on pushes to main and on every pull request.
+# Other branches are covered by their pull request run; a push trigger for them would run the
+# same jobs twice (once for the push, once for the PR), which Dependabot branches did.
 # release.yml also calls this workflow (workflow_call) before building anything, so a version
 # tag can never publish artifacts that skipped the tests.
 #
@@ -10,7 +12,7 @@ name: CI
 on:
   push:
     branches:
-      - "**"
+      - main
   pull_request:
   workflow_call:
 
