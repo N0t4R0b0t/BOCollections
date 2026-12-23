@@ -250,3 +250,8 @@ export function visionResultToFindingData(result: ExtractResponse): FindingData 
     externalSource: 'AI_VISION',
   };
 }
+
+// Full-resolution frames are wasted on a vision model — most VL models internally resize to a
+// few hundred/thousand px anyway, and every extra pixel is tokens the (often small) context
+// window has to pay for. This is what blew a batched multi-photo request past 4096 tokens.
+export const VISION_MAX_DIMENSION = 1024;
