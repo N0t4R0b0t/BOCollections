@@ -1,8 +1,7 @@
 name: CI
 
-# Backend tests plus frontend lint/build/test on pushes to main and on every pull request.
-# Other branches are covered by their pull request run; a push trigger for them would run the
-# same jobs twice (once for the push, once for the PR), which Dependabot branches did.
+# Backend tests plus frontend lint/build/test on every push to main. There is one developer and
+# no pull request flow: work happens on local branches and lands on main, so main is what CI checks.
 # release.yml also calls this workflow (workflow_call) before building anything, so a version
 # tag can never publish artifacts that skipped the tests.
 #
@@ -13,7 +12,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
   workflow_call:
 
 permissions:
@@ -21,9 +19,10 @@ permissions:
 
 concurrency:
   # In a workflow_call run, github.workflow is the caller's name ("Release"), so a release
-  # never shares a group with a branch CI run. Only superseded PR runs are cancelled.
+  # never shares a group with a main CI run. Runs are queued, never cancelled, so every push to
+  # main gets a result.
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   backend:

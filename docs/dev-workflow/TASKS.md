@@ -216,7 +216,11 @@ any new modules extracted from them
 - **Accept:** no behaviour change, the reducers have unit tests, and no file exceeds about
   400 lines.
 
-### P2 · platform · blocked (P1): Automated dependency updates
+### P2 · platform · removed: Automated dependency updates
+
+> Removed after merging: Dependabot was dropped because this is a one-developer project with no
+> pull request flow. Dependency upgrades are done on request instead, like DEP-1.
+
 Owns: `.github/dependabot.yml` (new)
 - Cover Gradle, npm (frontend and root) and github-actions, run weekly and grouped.
   Spring Boot/Spring AI, Capacitor (`@capacitor*`) and React each form their own group.

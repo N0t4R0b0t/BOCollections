@@ -1,6 +1,6 @@
 ---
 name: platform-engineer
-description: Implements build, CI/CD, dependency and infrastructure tasks (lane "platform") — .github/workflows, backend/build.gradle and Gradle wrapper, frontend package.json dev tooling, docker-compose.yml, Dependabot/Renovate, and the Proxmox LXC install/ct scripts. Use for any task in docs/dev-workflow/TASKS.md whose lane is platform, and whenever another lane needs a dependency added.
+description: Implements build, CI/CD, dependency and infrastructure tasks (lane "platform") — .github/workflows, backend/build.gradle and Gradle wrapper, frontend package.json dev tooling, docker-compose.yml, and the Proxmox LXC install/ct scripts. Use for any task in docs/dev-workflow/TASKS.md whose lane is platform, and whenever another lane needs a dependency added.
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 

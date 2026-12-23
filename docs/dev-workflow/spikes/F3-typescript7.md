@@ -82,8 +82,8 @@ Checked against `frontend/tsconfig.json`, `tsconfig.app.json` and `tsconfig.node
 
 Wait. Do not upgrade to TypeScript 7 now. The compiler itself works: after the two tsconfig edits, the
 project type-checks with zero errors, and `tsc -b` drops from 61 s to 6.4 s. But `typescript-eslint` 8.76.0 hard-throws on
-any TypeScript 7 install, so `npm run lint` (which the P1 CI workflow runs) cannot pass. The current
-Dependabot rule that ignores TypeScript major bumps is the right guard and should stay. The upgrade
+any TypeScript 7 install, so `npm run lint` (which the P1 CI workflow runs) cannot pass. Keep TypeScript on 5.x in the meantime (Dependabot, which held major bumps back, has since been
+removed). The upgrade
 unblocks when typescript-eslint publishes a release that supports TypeScript 7.1 or later (tracked in
 typescript-eslint issue #10940) and its peer range accepts 7.x. At that point, upgrade TypeScript and
 make the two tsconfig edits above in one PR. If the team wants the speedup sooner, upgrading to
