@@ -1,7 +1,8 @@
 # Device test checklists
 
-Two branches change native camera behaviour and can only be verified on a real Android phone.
-Neither is merged. Test each one, then merge it into the integration branch.
+Two branches changed native camera behaviour and could only be verified on a real Android phone.
+Both passed on a real device and are merged to `main`. Keep these lists for re-testing after
+future Capacitor or camera changes.
 
 ## M1: Capacitor 8 → 9 (`lane/mobile/M1`)
 
