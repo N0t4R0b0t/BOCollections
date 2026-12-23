@@ -39,8 +39,13 @@ jobs:
           # gradle/actions/setup-gradle@v6 is not used: its caching component is proprietary
           # and using it means accepting Gradle's separate Terms of Use.
           cache: gradle
+          # Each job needs its own cache key: setup-java never overwrites a saved cache, and the e2e
+          # job (which never compiles tests) saved first under a shared key, so every backend run
+          # re-downloaded the test libraries and Maven Central eventually rate-limited it (429).
+          # gradle.properties is in this list only to make the key differ from the e2e job's.
           cache-dependency-path: |
             backend/*.gradle
+            backend/gradle.properties
             backend/gradle/wrapper/gradle-wrapper.properties
       - name: Run backend tests
         working-directory: backend
@@ -98,9 +103,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # Separate key from the backend job, see the note there. e2e/package-lock.json only
+          # makes the key differ.
           cache-dependency-path: |
             backend/*.gradle
             backend/gradle/wrapper/gradle-wrapper.properties
+            e2e/package-lock.json
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
